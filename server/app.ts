@@ -1,0 +1,252 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import type { AppConfig } from './config.js';
+import { LoginLimiter, SessionStore, type Session } from './auth.js';
+import { verifyPassword } from './password.js';
+import { WeatherService, WeatherUnavailableError } from './weather.js';
+import { TvService } from './tv.js';
+import { NewsService, NewsUnavailableError } from './news.js';
+import { createSocialService, type SocialService } from './social.js';
+import type { ApiError, SessionInfo } from '../shared/types.js';
+
+export const SESSION_COOKIE = 'fr_session';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session: Session | null;
+  }
+}
+
+export interface AppDeps {
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  socialService?: SocialService;
+  logger?: boolean;
+}
+
+const CSP = [
+  "default-src 'self'",
+  // Orbit TV: offizieller YouTube-Player (IFrame-API) im datensparsamen nocookie-Modus
+  "script-src 'self' https://www.youtube.com https://s.ytimg.com",
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https://i.ytimg.com",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function apiError(reply: FastifyReply, status: number, body: ApiError) {
+  return reply.code(status).send(body);
+}
+
+export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
+  const now = deps.now ?? Date.now;
+  const app = Fastify({
+    logger: deps.logger === false ? false : { level: config.logLevel },
+    // Fastify akzeptiert zur Laufzeit auch eine Hop-Anzahl; die Typen kennen nur boolean/string.
+    trustProxy: config.trustProxy as boolean | string,
+    bodyLimit: 4 * 1024,
+  });
+
+  const sessions = new SessionStore(config.sessionTtlMs, now);
+  const limiter = new LoginLimiter(config.login, now);
+  const weather = new WeatherService({
+    ...config.weather,
+    fetchImpl: deps.fetchImpl,
+    now,
+    log: app.log,
+  });
+  const tv = new TvService({ ...config.tv, fetchImpl: deps.fetchImpl, now, log: app.log });
+  const news = new NewsService({ ...config.news, fetchImpl: deps.fetchImpl, now, log: app.log });
+  const social = deps.socialService ?? createSocialService(config.socialDemoMode, { ...config.social, now, log: app.log });
+
+  const sweeper = setInterval(() => {
+    sessions.sweep();
+    limiter.sweep();
+  }, 60_000);
+  sweeper.unref();
+  app.addHook('onClose', async () => clearInterval(sweeper));
+
+  await app.register(cookie, { secret: config.sessionSecret });
+
+  app.decorateRequest('session', null);
+
+  // Sitzung aus signiertem Cookie lesen
+  app.addHook('onRequest', async (req) => {
+    const raw = req.cookies[SESSION_COOKIE];
+    if (!raw) return;
+    const unsigned = req.unsignCookie(raw);
+    if (unsigned.valid && unsigned.value) req.session = sessions.get(unsigned.value);
+  });
+
+  // Sicherheits-Header für alle Antworten
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('Content-Security-Policy', CSP);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+  });
+
+  app.setErrorHandler((err: { statusCode?: number; message?: string; code?: string }, req, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
+    if (status >= 500) {
+      req.log.error(err, 'Unerwarteter Fehler');
+      return apiError(reply, 500, { error: 'internal', message: 'Interner Fehler' });
+    }
+    return apiError(reply, status, { error: err.code ?? 'bad_request', message: 'Ungültige Anfrage' });
+  });
+
+  const cookieOptions = {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: config.cookieSecure,
+    signed: true,
+  };
+
+  /** Schutz vor Cross-Site-Anfragen für zustandsändernde Endpunkte. */
+  function sameOrigin(req: FastifyRequest): boolean {
+    const origin = req.headers.origin;
+    if (!origin) return true; // kein Browser-Cross-Site-Request (SameSite + JSON-Pflicht greifen zusätzlich)
+    if (config.publicOrigin && origin === config.publicOrigin) return true;
+    try {
+      return new URL(origin).host === req.host;
+    } catch {
+      return false;
+    }
+  }
+
+  // ── Öffentlich ─────────────────────────────────────────────────────────
+
+  app.get('/healthz', async () => ({ status: 'ok' }));
+
+  app.post<{ Body: { password: string } }>(
+    '/api/login',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['password'],
+          additionalProperties: false,
+          properties: { password: { type: 'string', minLength: 1, maxLength: 256 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!sameOrigin(req)) return apiError(reply, 403, { error: 'forbidden', message: 'Ungültige Herkunft' });
+
+      const ip = req.ip;
+      const decision = limiter.check(ip);
+      if (!decision.allowed) {
+        const retryAfterSeconds = Math.ceil(decision.retryAfterMs / 1000);
+        reply.header('Retry-After', String(retryAfterSeconds));
+        return apiError(reply, 429, {
+          error: 'too_many_attempts',
+          message: 'Zu viele Fehlversuche. Zugang vorübergehend gesperrt.',
+          retryAfterSeconds,
+        });
+      }
+
+      const ok = await verifyPassword(req.body.password, config.passwordHash);
+      if (!ok) {
+        const attemptsRemaining = limiter.fail(ip);
+        req.log.warn({ ip }, 'Fehlgeschlagener Login');
+        await sleep(config.login.failureDelayMs + Math.floor(Math.random() * 200));
+        return apiError(reply, 401, { error: 'invalid_credentials', message: 'Passwort nicht korrekt.', attemptsRemaining });
+      }
+
+      limiter.success(ip);
+      if (req.session) sessions.destroy(req.session.id); // Session-Fixation vermeiden
+      const session = sessions.create();
+      reply.setCookie(SESSION_COOKIE, session.id, {
+        ...cookieOptions,
+        maxAge: Math.floor(config.sessionTtlMs / 1000),
+      });
+      const body: SessionInfo = { authenticated: true, expiresAt: new Date(session.expiresAt).toISOString() };
+      return body;
+    },
+  );
+
+  app.post('/api/logout', async (req, reply) => {
+    if (!sameOrigin(req)) return apiError(reply, 403, { error: 'forbidden', message: 'Ungültige Herkunft' });
+    if (req.session) sessions.destroy(req.session.id);
+    reply.clearCookie(SESSION_COOKIE, cookieOptions);
+    return reply.code(204).send();
+  });
+
+  // ── Privat: alles in diesem Block verlangt eine gültige Sitzung ─────────
+
+  await app.register(async (priv) => {
+    priv.addHook('onRequest', async (req, reply) => {
+      if (!req.session) {
+        if (req.cookies[SESSION_COOKIE]) reply.clearCookie(SESSION_COOKIE, cookieOptions);
+        return apiError(reply, 401, { error: 'unauthorized', message: 'Anmeldung erforderlich' });
+      }
+    });
+
+    priv.get('/api/session', async (req): Promise<SessionInfo> => ({
+      authenticated: true,
+      expiresAt: new Date(req.session!.expiresAt).toISOString(),
+    }));
+
+    priv.get('/api/weather', async (_req, reply) => {
+      try {
+        return await weather.get();
+      } catch (err) {
+        if (err instanceof WeatherUnavailableError) {
+          return apiError(reply, 503, { error: 'weather_unavailable', message: err.message });
+        }
+        throw err;
+      }
+    });
+
+    priv.get('/api/news', async (_req, reply) => {
+      try {
+        return await news.get();
+      } catch (err) {
+        if (err instanceof NewsUnavailableError) {
+          return apiError(reply, 503, { error: 'news_unavailable', message: err.message });
+        }
+        throw err;
+      }
+    });
+
+    priv.get('/api/tv', async () => tv.get());
+
+    priv.get('/api/social', async () => social.get());
+  });
+
+  // ── Frontend (Produktion) ──────────────────────────────────────────────
+
+  if (config.staticDir) {
+    await app.register(fastifyStatic, {
+      root: config.staticDir,
+      prefix: '/',
+      index: ['index.html'],
+      setHeaders(res, filePath) {
+        if (/[\\/]assets[\\/]/.test(filePath)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.header('Cache-Control', 'no-cache');
+      },
+    });
+  }
+
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/') || !config.staticDir || req.method !== 'GET') {
+      return apiError(reply, 404, { error: 'not_found', message: 'Nicht gefunden' });
+    }
+    // SPA-Fallback: die Shell enthält keine privaten Daten.
+    reply.header('Cache-Control', 'no-cache');
+    return reply.sendFile('index.html');
+  });
+
+  return app;
+}

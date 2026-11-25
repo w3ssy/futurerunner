@@ -1,0 +1,131 @@
+# Futurerunner
+
+Privates, passwortgeschütztes Start-Terminal im Stil eines Auto-HUD: Uhrzeit, Wetter und Schnee für Köln-Deutz, die Top-Beiträge von Hacker News, Orbit TV (ISS-Livebilder, Raketenstarts, Replays) und Social-Signale (Instagram, TikTok, X).
+Frontend mit React, TypeScript und Vite. Ein einzelner Fastify-Dienst übernimmt Login, API, Wetter- und News-Abruf und liefert im Betrieb auch das gebaute Frontend aus. Es gibt keine Datenbank.
+
+## Lokale Entwicklung
+
+Voraussetzung: Node.js ≥ 22.12
+
+```bash
+npm install
+cp .env.example .env
+npm run hash-password              # Passwort verdeckt eingeben → DASHBOARD_PASSWORD_HASH in .env eintragen
+npm run session-secret           # Ausgabe als SESSION_SECRET in .env eintragen
+npm run dev                        # API auf :3000, Vite auf http://localhost:5173 (leitet /api weiter)
+```
+
+Weitere Befehle:
+
+| Befehl | Zweck |
+| --- | --- |
+| `npm test` | Servertests (Login, Sperre, Ablauf, Logout, Wetter-, News- und TV-Cache, Ausfall, Social-Format) |
+| `npm run build` | Typprüfung, Frontend nach `dist/client`, Server nach `dist/server` |
+| `npm start` | Gebaute Version starten (mit `NODE_ENV=production` liefert sie das Frontend aus) |
+
+Demo-Zahlen für die Social-Leiste gibt es nur mit `SOCIAL_DEMO_MODE=true`. Sie sind in der Oberfläche als „Demo-Modus“ gekennzeichnet.
+
+## Betrieb hinter dem Reverse-Proxy (Proxmox-Homelab)
+
+```bash
+cp .env.example .env      # Hash und Secret eintragen, NODE_ENV=production
+docker compose up -d --build
+```
+
+Ohne Compose:
+
+```bash
+docker build -t futurerunner .
+docker run -d --name futurerunner --env-file .env -e NODE_ENV=production -e TRUST_PROXY=1 -p 3000:3000 futurerunner
+```
+
+Den Passwort-Hash kannst du auch im Container erzeugen: `docker run --rm -it futurerunner node scripts/hash-password.mjs`.
+
+Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
+
+- **HTTPS am Proxy beenden** und an `http://<host>:3000` weiterleiten. Im Produktionsbetrieb ist das Cookie `Secure`, Login funktioniert deshalb nur über HTTPS.
+- **`TRUST_PROXY` setzen**, damit die Login-Sperre echte Client-IPs sieht. Möglich sind die Anzahl der Hops (`1`) oder, sicherer, die Proxy-IP bzw. das Proxy-Netz (`10.0.0.5`, `10.0.0.0/24`). Der Proxy muss `X-Forwarded-For` und `X-Forwarded-Proto` setzen und den `Host`-Header durchreichen (oder `X-Forwarded-Host` setzen).
+- Wenn der Proxy den Host umschreibt, `PUBLIC_ORIGIN=https://start.example.lan` setzen. Das ist für die Herkunftsprüfung beim Login nötig.
+- Port 3000 nur für den Proxy erreichbar machen (Bind-Adresse in `docker-compose.yml` oder Firewall).
+- Healthcheck: `GET /healthz` (öffentlich, ohne Daten).
+
+## Sicherheit
+
+- Es gibt genau einen Zugang. Das Passwort liegt nur als scrypt-Hash in `DASHBOARD_PASSWORD_HASH`, das Cookie-Geheimnis in `SESSION_SECRET`. Ohne beide Werte startet der Dienst nicht.
+- Sitzungen werden serverseitig im Speicher gehalten, das Cookie ist signiert und hat die Flags `HttpOnly`, `SameSite=Lax` und in Produktion `Secure`. Nach `SESSION_TTL_HOURS` (Standard 12 h) läuft die Sitzung ab. Logout löscht sie serverseitig. **Ein Neustart des Dienstes meldet ab.**
+- Login-Sperre: Nach 5 Fehlversuchen innerhalb von 15 Minuten wird die IP 15 Minuten gesperrt. Zusätzlich gibt es eine globale Grenze von 50 Fehlversuchen. Wird sie erreicht, ist der Login für alle gesperrt, auch für dich. Das ist der Schutz gegen verteilte Angriffe. Alle Werte lassen sich in `.env` anpassen.
+- `/api/session`, `/api/weather`, `/api/news`, `/api/tv` und `/api/social` verlangen eine gültige Sitzung. Login und Logout lehnen fremde `Origin`-Header ab.
+- Das Frontend-Bundle enthält keine Umgebungsvariablen und keine Daten, alles wird nach dem Login per API geladen. Dazu kommen CSP, `X-Frame-Options: DENY`, `no-store` für die API und `noindex`.
+- Die CSP erlaubt zusätzlich nur den YouTube-Player (`youtube-nocookie.com`, `youtube.com/iframe_api`). Die Referrer-Policy ist `strict-origin-when-cross-origin`, weil YouTube-Einbettungen ohne Referer nicht laufen. Dabei wird nur die Origin übertragen. Externe Links tragen weiterhin `noreferrer`.
+
+## Wetter
+
+- Abruf serverseitig bei [Open-Meteo](https://open-meteo.com/) (ohne API-Schlüssel) für Köln-Deutz (50,9375° N, 6,9736° O), Zeitzone `Europe/Berlin`, 16 Tage Prognose.
+- Angezeigt werden die aktuellen Werte, fünf Tage ab heute und der nächste Tag mit Schneefall (`snowfall_sum` ≥ 0,1 cm oder ein Schnee-Wettercode) samt Menge, sofern vorhanden.
+- Die Daten bleiben 10 Minuten im Speicher. Fällt Open-Meteo aus, wird der letzte erfolgreiche Abruf mit dem Hinweis **„Veraltet“** angezeigt. Ein neuer Versuch folgt frühestens nach 60 s. Gab es noch keinen erfolgreichen Abruf, antwortet die API mit 503 und die Oberfläche zeigt einen Fehlerzustand.
+- Die Tagesgrenze wird erst beim Ausliefern berechnet. Auch ein älterer Stand beginnt nach Mitternacht deshalb mit dem richtigen „Heute“.
+
+## Hacker News
+
+- Abruf serverseitig über die offizielle API (`topstories.json`, danach je Beitrag `item/<id>.json`), standardmäßig die Top 10.
+- Angezeigt werden Platz, Titel, Domain, Punkte und Kommentare. Der Titel führt zum Artikel, die Kommentarzahl zur HN-Diskussion. Links werden nur übernommen, wenn sie `http`/`https` sind. Gelöschte Beiträge entfallen.
+- Cache 10 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/news` mit 503.
+
+## Orbit TV
+
+Kleiner Röhrenfernseher neben der Wetteranzeige. Er startet stumm, lässt sich ausschalten und merkt sich Modus und Ein/Aus im Browser.
+
+| Modus | Verhalten |
+| --- | --- |
+| **AUTO** | ISS-Livebild von Sen, Ersatz NASA. Läuft zu einem Start eine bestätigte YouTube-Übertragung, schaltet AUTO dorthin und nach deren Ende zurück zur ISS. Laufen mehrere gleichzeitig, bleibt die aktuelle. |
+| **ISS** | Immer ISS (Sen, bei Ausfall NASA). Bleibt aktiv, bis AUTO gewählt wird. |
+| **REPLAY** | Webcast des jüngsten Starts mit abspielbarem YouTube-Video. |
+
+- **Quellen:** [Sen](https://www.youtube.com/@Sen) (`TV_SEN_VIDEO_ID`) und NASA (`TV_NASA_VIDEO_ID`) als Video-IDs in `.env`. Startdaten aus der [Launch Library 2](https://thespacedevs.com/llapi) v2.3.0 (`mode=detailed`, Feld `vid_urls`).
+- **Umschalten in AUTO** nur mit `YOUTUBE_API_KEY`: Alle bekannten Kandidaten werden gebündelt mit `videos.list` geprüft. Umgeschaltet wird nur bei gesetztem `actualStartTime`, leerem `actualEndTime` und `status.embeddable = true`. Die Prüfphase läuft von 30 Minuten vor bis 90 Minuten nach dem Starttermin, dort einmal pro Minute, sonst alle 15 Minuten. Bei 403/429 pausiert die Prüfung eine Stunde. Der Schlüssel verlässt den Server nie.
+- **Nicht einbettbar:** X, gesperrte Einbettungen und andere Anbieter zeigen „Beim Anbieter ansehen“, der aktuelle Sender läuft weiter. Meldet der Player einen Fehler, wird das Video 10 Minuten übersprungen. Fallen beide ISS-Sender aus, erscheint „Kein Signal“ mit dem nächsten bekannten Start.
+- **Termine** in Europe/Berlin, so genau wie die Quelle sie kennt. „≈ geschätzt“ bei Stunden- oder gröberer Genauigkeit und bei Status TBD/TBC. „↷ verschoben“ mit altem Termin, wenn sich T-0 um mindestens 15 Minuten nach hinten bewegt. Verschiebungen werden ab dem Start des Dienstes beobachtet.
+- **Launch Library schonen:** Kommende Starts alle 15 Minuten, vergangene stündlich, für alle Tabs gemeinsam. Ein eigenes Stundenbudget (Standard 12 von 15 erlaubten) gilt für alle Anfragen zusammen. Bei 429 folgt eine Pause laut Serverangabe, mindestens 15 Minuten und mit jeder weiteren 429 doppelt so lang (höchstens 2 h). Ohne Startdaten bleibt die ISS verfügbar.
+- **Streamwechsel:** Wenn Sen oder NASA eine neue Live-ID vergeben, die neue ID unter `youtube.com/@Sen/live` bzw. `@NASA/live` ablesen und in `.env` eintragen.
+- Bei `prefers-reduced-motion` startet kein Video automatisch (Schaltfläche „Abspielen“), Einschalt- und Rauscheffekte entfallen.
+
+## Schutz externer APIs
+
+Externe Dienste werden nie öfter als nötig abgefragt. Das ist serverseitig erzwungen und durch Tests abgesichert:
+
+- Nur der Server ruft externe Dienste ab, und nur für angemeldete Anfragen. Der Browser spricht ausschließlich mit dem eigenen Server.
+- Ein Ergebnis bleibt im Speicher, Wetter und Hacker News 10 Minuten, Social 15 Minuten. Tabs, Auto-Refresh und „Aktualisieren“ lesen aus diesem Speicher.
+- Gleichzeitige Anfragen teilen sich einen laufenden Abruf.
+- Nach einem Fehler wartet der Server, beim Wetter 60 s, bei Hacker News 2 min und bei Social 5 min. Es gibt keine Wiederholungsschleifen.
+- Untergrenzen in der Konfiguration (Wetter: Cache ≥ 60 s, Wartezeit ≥ 30 s; Hacker News: Cache ≥ 120 s, Wartezeit ≥ 60 s, höchstens 30 Beiträge; Social: Cache ≥ 300 s, Wartezeit ≥ 60 s). Kleinere Werte verhindern den Start.
+- Jeder echte externe Abruf wird als `Externer Abruf` geloggt (Level `info`).
+
+Größenordnung beim Wetter: höchstens etwa 144 Abrufe pro Tag, egal wie viele Tabs offen sind. Das freie Kontingent von Open-Meteo liegt bei 10.000 Abrufen pro Tag. Hacker News: höchstens 144 Aktualisierungen mit je 11 Anfragen pro Tag.
+
+Neue Social-Anbieter werden in `createSocialService` automatisch in `CachedProvider` eingepackt und erben diesen Schutz.
+
+## Social-Anbindung (offen)
+
+Alle Plattformen nutzen dasselbe Format `SocialMetric` aus [shared/types.ts](shared/types.ts):
+
+```ts
+{ platform: 'instagram' | 'tiktok' | 'x', account: string | null, followers: number | null,
+  timestamp: string | null, status: 'not_connected' | 'connected' | 'demo' | 'error',
+  source: 'none' | 'demo' | 'api' | 'n8n', message: string | null }
+```
+
+Ein neuer Anbieter setzt das Interface `SocialProvider` in [server/social.ts](server/social.ts) um und wird in `createSocialService` registriert. Daten von außen, etwa von einem n8n-Workflow, werden mit `parseSocialMetric` geprüft. Noch keine Plattform ist angebunden, im Normalbetrieb zeigt die Leiste deshalb „Nicht verbunden“.
+
+## Grafiken
+
+Fernsehgehäuse, Tasten, Drehknopf, Paneele, Kapsel, Vorschauleiste sowie Kopf- und Fußleiste stammen aus dem Entwurf `design/futurerunner-mockup.png`. `python scripts/cut-ui.py` (benötigt Pillow) schneidet sie neu nach `src/assets/ui/`, entfernt eingebrannte Texte und macht das Fernsehglas transparent. Die Rahmen werden per CSS `border-image` als 9-Slice skaliert, alle Texte, Daten und Bedienelemente darauf sind echte Komponenten.
+
+## Struktur
+
+```
+server/   Fastify: config, password (scrypt), auth (Sessions, Login-Sperre), weather, news, tv, social, app
+shared/   gemeinsame Typen (nur Typen, keine Werte)
+src/      React-Frontend: Konsole mit Stadtfenster (Rasterbild Köln-Deutz in src/assets, als WebP ausgeliefert, Segmentuhr, Wetter, Vorschauleiste), Orbit TV als Röhrengerät, HN-Paneel, Signalleiste, Login; CSS mit Design-Tokens
+scripts/  hash-password.mjs, cut-ui.py (schneidet die UI-Grafiken aus dem Entwurf)
+design/   futurerunner-mockup.png – Entwurf, Quelle für src/assets/ui/*
+```

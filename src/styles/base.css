@@ -1,0 +1,189 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--f-text);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  font-weight: 400;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ol,
+ul {
+  margin: 0;
+}
+
+ol,
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+svg {
+  flex: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 3px;
+}
+
+.skip {
+  position: absolute;
+  left: var(--s-4);
+  top: -100px;
+  z-index: 100;
+  padding: var(--s-2) var(--s-4);
+  background: var(--c-amber);
+  color: var(--c-on-amber);
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip:focus {
+  top: var(--s-2);
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 44px;
+  padding: 0 var(--s-4);
+  border: var(--line) solid var(--c-amber);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--c-amber-ink);
+  font-family: var(--f-text);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.btn svg {
+  font-size: 1.15rem;
+}
+.btn:hover:not(:disabled) {
+  background: var(--c-amber-glow);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.btn--ghost {
+  border-color: var(--c-rule-strong);
+  color: var(--c-ink);
+}
+.btn--ghost:hover:not(:disabled) {
+  border-color: var(--c-amber);
+  background: transparent;
+  color: var(--c-amber-ink);
+}
+.btn--ghost[aria-pressed='true'] {
+  border-color: var(--c-amber);
+  color: var(--c-amber-ink);
+}
+.btn--primary {
+  background: var(--c-amber);
+  color: var(--c-on-amber);
+  font-weight: 600;
+  justify-content: center;
+}
+.btn--primary:hover:not(:disabled) {
+  background: var(--c-amber-deep);
+  color: var(--c-on-amber);
+}
+
+.spin {
+  animation: spin 1.1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.boot {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  font-family: var(--f-display);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--c-ink-dim);
+}
+
+/* ── Marke ─────────────────────────────────────────────────────────────── */
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.brand-name {
+  font-family: var(--f-display);
+  font-size: 0.95rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.brand-sub {
+  font-family: var(--f-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-ink-faint);
+  padding-left: var(--s-3);
+  border-left: var(--line) solid var(--c-rule-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

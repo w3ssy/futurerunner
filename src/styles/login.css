@@ -1,0 +1,112 @@
+.login {
+  position: relative;
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  padding: var(--s-5) var(--s-4);
+  overflow: hidden;
+  background: #04141a;
+}
+
+.login-panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 26rem);
+  margin-left: clamp(0rem, 9vw, 9rem);
+  padding: var(--s-6) var(--s-6) var(--s-5);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  border-top: 3px solid var(--c-amber);
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+:root[data-theme='night'] .login-panel {
+  background: rgba(6, 26, 31, 0.92);
+  backdrop-filter: blur(6px);
+}
+.login-panel::after {
+  content: '';
+  position: absolute;
+  right: calc(var(--s-6) + 0.5rem);
+  top: var(--s-5);
+  width: 3.5rem;
+  height: 0.6rem;
+  background: repeating-linear-gradient(-45deg, var(--c-amber) 0 4px, transparent 4px 9px);
+  opacity: 0.8;
+}
+
+.login-title {
+  margin-top: var(--s-6);
+  font-weight: 300;
+  font-size: clamp(2.8rem, 2rem + 3vw, 3.8rem);
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+.login-lead {
+  margin-top: var(--s-2);
+  color: var(--c-ink-dim);
+}
+.login-notice {
+  margin-top: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border-left: 3px solid var(--c-amber);
+  background: var(--c-amber-glow);
+  font-weight: 500;
+}
+
+.login form {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-5);
+}
+.field-label {
+  font-family: var(--f-display);
+  font-size: 0.68rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--c-ink-dim);
+}
+.field {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--s-3);
+  border: var(--line) solid var(--c-rule-strong);
+  border-bottom: 2px solid var(--c-amber);
+  border-radius: var(--radius);
+  background: var(--c-bg);
+  font-family: var(--f-mono);
+  font-size: var(--fs-md);
+  letter-spacing: 0.12em;
+}
+.field:focus-visible {
+  outline-offset: 1px;
+}
+.field[aria-invalid='true'] {
+  border-bottom-color: var(--c-error);
+}
+.field:disabled {
+  opacity: 0.6;
+}
+.login .btn--primary {
+  min-height: 48px;
+  margin-top: var(--s-2);
+}
+.login-error {
+  min-height: 1.4em;
+  color: var(--c-error);
+  font-weight: 500;
+}
+
+@media (max-width: 520px) {
+  .login {
+    align-items: end;
+    padding: var(--s-3);
+  }
+  .login-panel {
+    margin-left: 0;
+    padding: var(--s-5) var(--s-4) var(--s-4);
+  }
+  .login-title {
+    margin-top: var(--s-4);
+  }
+}

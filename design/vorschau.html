@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FUTURERUNNER · Grafikvorschau</title>
+<style>
+:root {
+  color-scheme: dark;
+  --cream: #f4ead4;
+  --amber: #ffad43;
+  --muted: #d0c9b7;
+  --panel: url("assets/panel-frame.webp");
+  --metal: url("assets/chassis-surface.webp");
+  font-family: "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif;
+  color: var(--cream);
+  background: #080e12;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 9px; }
+header, footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 54px; padding: 8px clamp(20px, 3vw, 60px);
+  background: url("assets/chassis-header.webp") center / 100% 100% no-repeat;
+}
+footer { justify-content: flex-start; background-image: url("assets/chassis-footer.webp"); }
+.brand { display: flex; align-items: center; gap: 9px; font-size: clamp(15px, 1.7vw, 30px); }
+.brand img { width: 42px; }
+.brand, h1, h2 { font-family: Arial, sans-serif; font-weight: 900; letter-spacing: .06em; }
+.menu { display: flex; gap: clamp(12px, 2vw, 32px); font-weight: 700; }
+main { display: grid; grid-template-columns: minmax(0, 2.07fr) minmax(0, 1fr); gap: 12px; margin: 10px 0; }
+.hero {
+  position: relative; min-width: 0; min-height: 650px; display: flex; flex-direction: column;
+  justify-content: space-between; gap: 32px; padding: clamp(18px, 2.3vw, 40px);
+  border-radius: 4px; border: 1px solid #354854;
+  background: linear-gradient(90deg, rgba(2,10,15,.65), transparent 65%),
+              url("assets/koeln-deutz-night.webp") 66% center / cover no-repeat;
+}
+h1 { color: var(--amber); font-size: clamp(22px, 2.25vw, 40px); margin: 0; }
+.date { margin: 6px 0 0; font-size: clamp(17px, 1.5vw, 26px); }
+.clock { display: inline-block; font: 900 clamp(64px, 8.1vw, 140px)/1.03 Arial, sans-serif; letter-spacing: -.075em; font-variant-numeric: tabular-nums; margin: 20px 0; }
+.current { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; max-width: 660px; }
+.current strong { font-size: clamp(42px, 5vw, 86px); line-height: 1; color: var(--amber); }
+.current b { display: block; font-size: 24px; }
+.current small { display: block; margin-top: 4px; color: var(--muted); font-size: 15px; }
+.plate { position: relative; isolation: isolate; padding: 14px 17px; background: #111c22 var(--metal) center / 420px auto; border-radius: 8px; }
+.plate::before {
+  position: absolute; content: ""; inset: 0; z-index: 1; pointer-events: none;
+  border: 16px solid transparent; border-image: var(--panel) 12% stretch;
+}
+.snow { width: fit-content; margin-top: 25px; padding: 9px 27px; font-size: 21px; font-weight: bold; }
+.forecast { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
+.forecast li { display: grid; gap: 4px; padding: 2px 13px; border-inline-start: 1px solid #81919b6b; }
+.forecast li:first-child { border: 0; }
+.forecast b { font-size: 24px; }
+.forecast span { color: var(--amber); font-weight: bold; }
+.right { min-width: 0; display: grid; grid-template-rows: auto 1fr; gap: 10px; }
+figure { margin: 0; }
+.tv { position: relative; aspect-ratio: 1374/1145; isolation: isolate; }
+.screen {
+  position: absolute; top: 17.3%; left: 10%; width: 79.5%; height: 52.6%;
+  border-radius: 10%; background: #02090e url("assets/orbit-standby.webp") center / cover no-repeat;
+}
+.shell { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tv h2 { position: absolute; top: 4.6%; left: 10%; margin: 0; color: #202224; font-size: clamp(15px, 1.7vw, 30px); }
+.tv h2::before { content: "///"; color: #b7440d; margin-right: .55em; }
+.tv-controls { position: absolute; top: 78%; left: 11%; width: 78%; height: 11%; display: grid; grid-template-columns: .76fr repeat(3,1.1fr); align-items: center; gap: 2%; }
+.knob { display: block; width: 80%; max-height: 100%; margin-inline: auto; object-fit: contain; }
+.key {
+  display: grid; place-items: center; color: #191712; aspect-ratio: 2.8;
+  background: url("assets/orbit-keycap.webp") center / 100% 100% no-repeat;
+  font: 900 clamp(9px, 1vw, 18px)/1 Arial, sans-serif;
+}
+.key.selected { filter: sepia(1) saturate(5); text-decoration: underline; }
+figcaption { padding: 0 12px 3px; font-size: 13px; color: var(--muted); }
+.news h2 { margin: 1px 3px 0; padding: 0 0 8px; border-bottom: 1px solid var(--amber); font-size: clamp(17px, 1.65vw, 26px); }
+.news ol { margin: 3px 14px 0; padding-left: 26px; font-size: clamp(15px, 1.35vw, 23px); font-weight: 700; }
+.news li { padding: 10px 3px; border-bottom: 1px solid #70808c46; }
+.news li::marker { color: var(--amber); font-variant-numeric: tabular-nums; }
+footer strong { color: var(--amber); }
+@media(max-width: 780px) {
+  main { grid-template-columns: 1fr; }
+  .hero { min-height: 520px; background-position: 70% center; }
+  header, footer { background: #111c22 var(--metal) center / 360px auto; border: 1px solid #526069; padding-inline: 12px; }
+  .brand img { width: 28px; }
+  .menu { font-size: 12px; gap: 9px; }
+  .forecast { padding-inline: 8px; }
+  .forecast li { padding-inline: 5px; font-size: 12px; }
+  .forecast b { font-size: 16px; }
+  .tv { max-width: 600px; margin-inline: auto; }
+  .tv h2 { font-size: clamp(18px, 4vw, 30px); }
+  .key { font-size: clamp(10px, 2.5vw, 18px); }
+}
+</style>
+</head>
+<body>
+<header>
+  <strong class="brand"><img src="assets/futurerunner-mark.svg" alt="">FUTURERUNNER</strong>
+  <div class="menu"><span>TAGMODUS</span><span>ABMELDEN</span></div>
+</header>
+<main>
+  <section class="hero" aria-label="Wettervorschau">
+    <div>
+      <h1>Köln-Deutz</h1>
+      <p class="date">Mittwoch, 25. November</p>
+      <time class="clock" datetime="23:01">23:01</time>
+      <div class="current"><strong>0 °C</strong><span><b>Teilweise bewölkt</b><small>Gefühlt −3° · Wind 4 km/h · Feuchte 72 %</small></span></div>
+      <div class="snow plate">❄ &nbsp; Kein Schnee in Sicht</div>
+    </div>
+    <ul class="forecast plate" aria-label="Fünf-Tage-Prognose">
+      <li><span>HEUTE</span><b>5°&nbsp; 0°</b></li>
+      <li><span>MORGEN</span><b>3°&nbsp; −1°</b></li>
+      <li><span>FR</span><b>2°&nbsp; −3°</b></li>
+      <li><span>SA</span><b>3°&nbsp; −3°</b></li>
+      <li><span>SO</span><b>3°&nbsp; 0°</b></li>
+    </ul>
+  </section>
+  <div class="right">
+    <figure>
+      <div class="tv">
+        <div class="screen" role="img" aria-label="Standbild der Erde aus dem Orbit"></div>
+        <img class="shell" src="assets/orbit-tv-shell.webp" alt="">
+        <h2>ORBIT TV</h2>
+        <div class="tv-controls" aria-label="Muster der TV-Bedienleiste">
+          <img class="knob" src="assets/orbit-selector.webp" alt="">
+          <span class="key">AUTO</span><span class="key selected">ISS</span><span class="key">REPLAY</span>
+        </div>
+      </div>
+      <figcaption>Standbild · Grafikvorschau mit Beispieldaten</figcaption>
+    </figure>
+    <section class="news plate">
+      <h2>Hacker News</h2>
+      <ol>
+        <li>1Password Security Incident</li>
+        <li>SSH is a GUI framework</li>
+        <li>Britain’s ghost stations</li>
+        <li>The polynomial Hirsch conjecture is false</li>
+      </ol>
+    </section>
+  </div>
+</main>
+<footer><strong>SIGNALE</strong><span>Instagram · TikTok · X</span></footer>
+</body>
+</html>

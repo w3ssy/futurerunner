@@ -1,0 +1,22 @@
+# Beispiel für den Betrieb im Homelab (z. B. LXC/VM auf Proxmox mit Docker).
+# Der vorhandene HTTPS-Reverse-Proxy leitet auf Port 3000 weiter.
+services:
+  futurerunner:
+    build: .
+    image: futurerunner:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # IP oder Netz des Reverse-Proxys eintragen, damit Rate-Limit echte Client-IPs sieht
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    ports:
+      # Läuft der Proxy auf demselben Host: "127.0.0.1:3000:3000".
+      # Läuft er in einem anderen LXC/VM: an die interne IP binden, z. B. "10.0.0.20:3000:3000",
+      # und per Firewall nur den Proxy zulassen.
+      - "3000:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

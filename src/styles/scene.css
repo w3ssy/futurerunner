@@ -1,0 +1,81 @@
+/* ── Stadtszene: Rasterbild Köln-Deutz bei Nacht ─────────────────────────
+   Motivpunkte im Bild (Anteil der Breite): Dom ≈ 57 %, Brücke ≈ 40–83 %,
+   DEUTZ-Schild ≈ 92 %. Der Zuschnitt hält diese Punkte im Bild. */
+
+.city {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* Farbe des oberen Bildrands – füllt die Fläche, wo das Bild mobil nicht hinreicht */
+  background: linear-gradient(180deg, #02080b 0%, #061219 55%, #0b1822 100%);
+  pointer-events: none;
+}
+
+.city-photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Breiter als hoch: links (dunkler Regenhimmel hinter der Uhr) wird zuerst beschnitten */
+  object-position: 94% 50%;
+}
+
+/* Schnee in Sicht: Raureif am Rand; bei Schneefall zusätzlich Flocken */
+.city-frost {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    linear-gradient(180deg, rgba(200, 235, 248, 0.14), transparent 40%),
+    radial-gradient(ellipse 50% 40% at 100% 0%, rgba(213, 238, 246, 0.14), transparent 70%);
+  box-shadow: inset 0 0 90px rgba(213, 238, 246, 0.18);
+  transition: opacity 1.2s var(--ease);
+}
+.city:is([data-snow='soon'], [data-snow='now']) .city-frost {
+  opacity: 1;
+}
+.city-snow {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cg fill='%23f2fbff'%3E%3Ccircle cx='20' cy='30' r='2.2' opacity='.9'/%3E%3Ccircle cx='90' cy='12' r='1.6' opacity='.7'/%3E%3Ccircle cx='160' cy='60' r='2.4' opacity='.85'/%3E%3Ccircle cx='60' cy='110' r='1.8' opacity='.75'/%3E%3Ccircle cx='130' cy='150' r='2' opacity='.9'/%3E%3Ccircle cx='200' cy='130' r='1.5' opacity='.6'/%3E%3Ccircle cx='30' cy='190' r='2.3' opacity='.8'/%3E%3Ccircle cx='180' cy='200' r='1.7' opacity='.7'/%3E%3C/g%3E%3C/svg%3E");
+  animation: snow 14s linear infinite;
+}
+.city[data-snow='now'] .city-snow {
+  display: block;
+}
+@keyframes snow {
+  to {
+    background-position: 40px 220px;
+  }
+}
+
+/* Mittlere Breiten: Stadtfenster über die volle Breite */
+@media (max-width: 1100px) {
+  .city-photo {
+    object-position: 92% 50%;
+  }
+}
+
+/* Mobil: Das Fenster ist hochkant. Statt das Bild auf einen schmalen Streifen
+   zu beschneiden, füllt es unten eine fast quadratische Fläche (Dom, Brücke und
+   Schild bleiben drin) und läuft nach oben in den dunklen Himmel aus. */
+@media (max-width: 780px) {
+  .city-photo {
+    top: auto;
+    /* sitzt direkt über der Vorschauleiste, deren Höhe mobil fest ist */
+    bottom: 7.5rem;
+    height: 92cqi;
+    object-position: 96% 55%;
+    mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 88%, transparent 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .city-snow {
+    animation: none !important;
+  }
+}

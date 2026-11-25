@@ -1,0 +1,226 @@
+/**
+ * Gemeinsame Datenformate für Server und Frontend.
+ * Diese Datei darf nur Typen enthalten – keine Werte, keine Geheimnisse.
+ */
+
+// ── Wetter ───────────────────────────────────────────────────────────────
+
+/** Ruhige visuelle Zustände, in die WMO-Wettercodes übersetzt werden. */
+export type WeatherCondition =
+  | 'clear'
+  | 'partly'
+  | 'cloudy'
+  | 'fog'
+  | 'drizzle'
+  | 'rain'
+  | 'sleet'
+  | 'snow'
+  | 'storm';
+
+export interface CurrentWeather {
+  /** ISO-Zeitpunkt der Messung (mit Offset). */
+  observedAt: string;
+  temperature: number;
+  apparentTemperature: number;
+  humidity: number;
+  windSpeed: number;
+  windDirection: number;
+  precipitation: number;
+  snowfall: number;
+  weatherCode: number;
+  condition: WeatherCondition;
+  label: string;
+  isDay: boolean;
+}
+
+export interface DayForecast {
+  /** Kalenderdatum in Europe/Berlin, YYYY-MM-DD. */
+  date: string;
+  weatherCode: number;
+  condition: WeatherCondition;
+  label: string;
+  tempMax: number;
+  tempMin: number;
+  precipitationSum: number;
+  precipitationProbability: number | null;
+  /** Neuschnee in cm (Open-Meteo snowfall_sum). */
+  snowfallSum: number;
+  sunrise: string | null;
+  sunset: string | null;
+}
+
+export interface SnowOutlook {
+  date: string;
+  /** Erwartete Menge in cm; null, wenn nur der Wettercode Schnee meldet. */
+  amountCm: number | null;
+  probability: number | null;
+  label: string;
+  /** Tage ab heute (0 = heute). */
+  daysAhead: number;
+}
+
+export interface WeatherPayload {
+  location: { name: string; latitude: number; longitude: number; timezone: string };
+  /** Heutiges Datum in Europe/Berlin zum Zeitpunkt der Antwort. */
+  today: string;
+  current: CurrentWeather;
+  /** Fünf Tage ab heute. */
+  days: DayForecast[];
+  nextSnow: SnowOutlook | null;
+  /** Wie weit die Schneesuche reicht (Tage). */
+  snowHorizonDays: number;
+  /** Letzter erfolgreicher Abruf beim Anbieter (ISO). */
+  fetchedAt: string;
+  /** true, wenn der Anbieter gerade nicht erreichbar ist und der letzte Stand gezeigt wird. */
+  stale: boolean;
+  staleReason: string | null;
+  source: 'Open-Meteo';
+}
+
+export interface ApiError {
+  error: string;
+  message: string;
+  retryAfterSeconds?: number;
+  attemptsRemaining?: number;
+}
+
+// ── Social ───────────────────────────────────────────────────────────────
+
+export type SocialPlatform = 'instagram' | 'tiktok' | 'x';
+
+export type SocialConnectionStatus = 'not_connected' | 'connected' | 'demo' | 'error';
+
+/** Woher eine Kennzahl stammt. n8n und direkte APIs werden später ergänzt. */
+export type SocialSource = 'none' | 'demo' | 'api' | 'n8n';
+
+/**
+ * Gemeinsames Format für alle Social-Anbieter.
+ * Jeder künftige Anbieter (direkte API oder n8n-Webhook) liefert genau dieses Objekt.
+ */
+export interface SocialMetric {
+  platform: SocialPlatform;
+  /** Kontoname inkl. @, null wenn nicht verbunden. */
+  account: string | null;
+  followers: number | null;
+  /** Zeitpunkt, zu dem die Zahl beim Anbieter erhoben wurde (ISO), null wenn unbekannt. */
+  timestamp: string | null;
+  status: SocialConnectionStatus;
+  source: SocialSource;
+  /** Kurzer Hinweis für die Anzeige, z. B. Fehlerursache. */
+  message: string | null;
+}
+
+export interface SocialPayload {
+  demoMode: boolean;
+  items: SocialMetric[];
+  generatedAt: string;
+}
+
+export interface SessionInfo {
+  authenticated: true;
+  expiresAt: string;
+}
+
+/** Ein Beitrag von Hacker News im eigenen Format. */
+export interface NewsItem {
+  id: number;
+  /** Platz in den Top Stories (1 = oben). */
+  rank: number;
+  title: string;
+  /** Externer Link (nur http/https); null bei „Ask HN“ u. Ä. */
+  url: string | null;
+  domain: string | null;
+  score: number;
+  comments: number;
+  by: string | null;
+  postedAt: string | null;
+  discussionUrl: string;
+}
+
+export interface NewsPayload {
+  source: string;
+  items: NewsItem[];
+  fetchedAt: string;
+  stale: boolean;
+  staleReason: string | null;
+}
+
+// ── Orbit TV ────────────────────────────────────────────────────────────
+
+export type TvWebcastKind = 'youtube' | 'x' | 'other';
+
+export interface TvWebcast {
+  url: string;
+  kind: TvWebcastKind;
+  /** Nur bei YouTube-Links mit erkennbarer Video-ID. */
+  videoId: string | null;
+  publisher: string | null;
+  title: string | null;
+  language: string | null;
+  /** Kleinere Zahl = bevorzugt (Launch Library). */
+  priority: number;
+}
+
+export interface TvLaunch {
+  id: string;
+  name: string;
+  mission: string | null;
+  rocket: string | null;
+  provider: string | null;
+  location: string | null;
+  net: string;
+  /** Genauigkeit des Termins laut Launch Library: 0 Sekunde, 1 Minute, 2 Stunde, … 7 Monat. */
+  precision: { id: number; name: string } | null;
+  /** Termin ist nur grob bekannt oder noch unbestätigt. */
+  estimated: boolean;
+  /** Termin wurde seit der ersten Beobachtung nach hinten verschoben. */
+  delayed: boolean;
+  /** Frühester beobachteter Termin, falls verschoben. */
+  previousNet: string | null;
+  status: { id: number; abbrev: string; name: string };
+  webcasts: TvWebcast[];
+  webcastLive: boolean;
+}
+
+export type TvChannelStatus = 'unknown' | 'live' | 'offline' | 'blocked';
+
+export interface TvChannel {
+  key: 'sen' | 'nasa';
+  name: string;
+  videoId: string;
+  watchUrl: string;
+  channelUrl: string;
+  /** Ergebnis der YouTube-Prüfung; ohne Schlüssel immer „unknown“. */
+  status: TvChannelStatus;
+}
+
+/** Bestätigte, einbettbare Live-Übertragung zu einem Start. */
+export interface TvLiveBroadcast {
+  videoId: string;
+  launchId: string;
+  launchName: string;
+  title: string | null;
+  publisher: string | null;
+  startedAt: string;
+  url: string;
+}
+
+export interface TvReplay {
+  launch: TvLaunch;
+  webcast: TvWebcast;
+  /** true/false nach YouTube-Prüfung, null = ungeprüft. */
+  embeddable: boolean | null;
+}
+
+export interface TvPayload {
+  channels: TvChannel[];
+  live: TvLiveBroadcast[];
+  /** Starts, deren Übertragungsfenster gerade läuft (auch X und andere Anbieter). */
+  onAir: TvLaunch[];
+  next: TvLaunch | null;
+  upcoming: TvLaunch[];
+  replay: TvReplay | null;
+  youtube: { enabled: boolean; checkedAt: string | null; checkPhase: boolean; error: string | null };
+  launches: { fetchedAt: string | null; stale: boolean; staleReason: string | null };
+  generatedAt: string;
+}

@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import { usePolling, useNow, type Theme } from '../hooks';
+import { formatTime } from '../format';
+import { CityScene } from './CityScene';
+import { WeatherReadout, snowState } from './WeatherScene';
+import { ForecastTape } from './ForecastTape';
+import { NewsFeed } from './NewsFeed';
+import { OrbitTv } from './OrbitTv';
+import { SignalStrip } from './SignalStrip';
+import { PowerIcon, SunMoonIcon } from './Icons';
+import markImg from '../assets/design/futurerunner-mark.svg';
+
+interface Props {
+  expiresAt: string;
+  theme: Theme;
+  onToggleTheme: () => void;
+  onExpired: () => void;
+  onLoggedOut: () => void;
+}
+
+// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Social 15 Minuten).
+// Das TV-Programm wird minütlich gelesen, kommt aber aus dem gemeinsamen Server-Cache.
+const WEATHER_INTERVAL = 5 * 60_000;
+const TV_INTERVAL = 60_000;
+const NEWS_INTERVAL = 10 * 60_000;
+const SOCIAL_INTERVAL = 15 * 60_000;
+
+export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLoggedOut }: Props) {
+  const now = useNow(1000);
+  const weather = usePolling(api.weather, WEATHER_INTERVAL, onExpired);
+  const news = usePolling(api.news, NEWS_INTERVAL, onExpired);
+  const tv = usePolling(api.tv, TV_INTERVAL, onExpired);
+  const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const snow = snowState(weather.data);
+
+  // Sitzungsablauf auch ohne weiteren Request bemerken
+  useEffect(() => {
+    const ms = Date.parse(expiresAt) - Date.now();
+    const timer = window.setTimeout(onExpired, Math.max(0, Math.min(ms, 2_147_000_000)));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, onExpired]);
+
+  useEffect(() => {
+    mainRef.current?.querySelector<HTMLElement>('#scene-title')?.focus({ preventScroll: true });
+  }, []);
+
+  async function logout() {
+    setLoggingOut(true);
+    try {
+      await api.logout();
+    } catch {
+      /* Cookie wird serverseitig ohnehin ungültig; lokal trotzdem abmelden */
+    }
+    onLoggedOut();
+  }
+
+  return (
+    <div className="hud" data-snow={snow}>
+      <a className="skip" href="#main">
+        Zum Inhalt springen
+      </a>
+
+      <header className="bar bar--top">
+        <p className="brand">
+          <img className="brand-mark" src={markImg} alt="" width={56} height={36} />
+          <span className="brand-name">Futurerunner</span>
+        </p>
+        <div className="bar-actions">
+          <p className="bar-session">Sitzung bis {formatTime(expiresAt)}</p>
+          <button type="button" className="bar-btn" onClick={onToggleTheme} aria-pressed={theme === 'day'}>
+            <SunMoonIcon mode="day" />
+            <span>Tagmodus</span>
+            <span className="switch" aria-hidden="true">
+              <span className="switch-text">{theme === 'day' ? 'An' : 'Aus'}</span>
+            </span>
+          </button>
+          <span className="bar-sep" aria-hidden="true" />
+          <button type="button" className="bar-btn" onClick={logout} disabled={loggingOut}>
+            <PowerIcon />
+            <span>{loggingOut ? 'Abmelden …' : 'Abmelden'}</span>
+          </button>
+        </div>
+      </header>
+
+      <main id="main" ref={mainRef} className="deck">
+        <div className="viewport">
+          <div className="viewport-scene" aria-hidden="true">
+            <CityScene snow={snow} />
+            <div className="viewport-veil" />
+          </div>
+          <WeatherReadout
+            data={weather.data}
+            error={weather.error}
+            loading={weather.loading}
+            now={now}
+            snow={snow}
+            onRefresh={weather.refresh}
+          />
+          <ForecastTape data={weather.data} />
+        </div>
+
+        <div className="rack">
+          <OrbitTv data={tv.data} error={tv.error} now={now} />
+          <NewsFeed data={news.data} error={news.error} loading={news.loading} now={now} />
+        </div>
+      </main>
+
+      <footer className="bar bar--bottom">
+        <SignalStrip data={social.data} error={social.error} />
+      </footer>
+    </div>
+  );
+}

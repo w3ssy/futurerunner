@@ -1,0 +1,44 @@
+import type { ApiError, NewsPayload, SessionInfo, SocialPayload, TvPayload, WeatherPayload } from '../shared/types';
+
+/** Sitzung fehlt oder ist abgelaufen. */
+export class UnauthorizedError extends Error {}
+
+export class ApiRequestError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: ApiError | null,
+  ) {
+    super(body?.message ?? `HTTP ${status}`);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      credentials: 'same-origin',
+      ...init,
+      headers: {
+        accept: 'application/json',
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+      },
+    });
+  } catch {
+    throw new ApiRequestError(0, { error: 'network', message: 'Server nicht erreichbar' });
+  }
+  if (res.status === 401 && path !== '/api/login') throw new UnauthorizedError();
+  if (res.status === 204) return undefined as T;
+  const body = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) throw new ApiRequestError(res.status, body as ApiError | null);
+  return body as T;
+}
+
+export const api = {
+  session: () => call<SessionInfo>('/api/session'),
+  login: (password: string) => call<SessionInfo>('/api/login', { method: 'POST', body: JSON.stringify({ password }) }),
+  logout: () => call<void>('/api/logout', { method: 'POST' }),
+  weather: () => call<WeatherPayload>('/api/weather'),
+  social: () => call<SocialPayload>('/api/social'),
+  news: () => call<NewsPayload>('/api/news'),
+  tv: () => call<TvPayload>('/api/tv'),
+};

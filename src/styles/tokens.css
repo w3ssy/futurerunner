@@ -1,0 +1,91 @@
+/* ── Design-Tokens ──────────────────────────────────────────────────────────
+   Basis: dunkles Stahlblau-Metall. Akzent: Signalorange. Gerät: Creme.
+   Kontraste für Fließtext ≥ 7:1, für Nebeninfos ≥ 4.5:1 – auch im Tagmodus. */
+
+:root {
+  /* Typografie: Barlow Condensed für alles Lesbare, Michroma nur für Marke und Paneltitel */
+  --f-display: 'Michroma', 'Eurostile', 'Arial Narrow', sans-serif;
+  --f-text: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+  --fs-xs: 0.875rem;
+  --fs-sm: 1rem;
+  --fs-md: 1.125rem;
+  --fs-lg: 1.375rem;
+  --fs-xl: clamp(1.6rem, 1.2rem + 1.2vw, 2.2rem);
+
+  /* Abstände */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+
+  --radius: 4px;
+  --cut: 18px; /* abgeschrägte Ecken */
+  --line: 1px;
+
+  /* Bewegung */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Farben – Nacht (Standard) */
+  --c-bg: #0a0e11;
+  --c-bg-2: #11171b;
+  --c-surface: #161d22;
+  --c-surface-2: #1d262c;
+  --c-metal-hi: #2b363e;
+  --c-metal-lo: #0c1114;
+  --c-ink: #f2ead8;
+  --c-ink-dim: #c9c1ae;
+  --c-ink-faint: #9b9686;
+  --c-rule: rgba(242, 234, 216, 0.14);
+  --c-rule-strong: rgba(242, 234, 216, 0.3);
+  --c-amber: #ff9a2e;
+  --c-amber-ink: #ffab55; /* Orange als Textfarbe */
+  --c-amber-deep: #e5741a;
+  --c-amber-glow: rgba(255, 154, 46, 0.3);
+  --c-on-amber: #1a0e02;
+  --c-ice: #cfeef8;
+  --c-ice-glow: rgba(207, 238, 248, 0.35);
+  --c-ok: #8be0bd;
+  --c-error: #ff8f73;
+  --c-focus: #ffd27a;
+
+  /* Szene bleibt immer ein dunkles Fenster – auch im Tagmodus */
+  --scene-ink: #f4ecdb;
+  --scene-ink-dim: #d6cdb9;
+  --scene-ink-faint: #b3ac9b;
+
+  /* Röhrengerät: Creme, in beiden Modi gleich */
+  --cream: #e6dac0;
+  --cream-hi: #f3ead6;
+  --cream-lo: #c3b392;
+  --cream-ink: #2a2116;
+  --cream-ink-dim: #5a4c37;
+}
+
+:root[data-theme='day'] {
+  --c-bg: #c9cdc8;
+  --c-bg-2: #d6dad4;
+  --c-surface: #e7e9e3;
+  --c-surface-2: #dcdfd8;
+  --c-metal-hi: #f6f7f2;
+  --c-metal-lo: #b2b7b1;
+  --c-ink: #141a1d;
+  --c-ink-dim: #303a3f;
+  --c-ink-faint: #4b565b;
+  --c-rule: rgba(20, 26, 29, 0.16);
+  --c-rule-strong: rgba(20, 26, 29, 0.34);
+  --c-amber: #c25e00;
+  --c-amber-ink: #8a3f00;
+  --c-amber-deep: #a84f00;
+  --c-amber-glow: rgba(194, 94, 0, 0.18);
+  --c-on-amber: #ffffff;
+  --c-ice: #1f5d73;
+  --c-ice-glow: rgba(31, 93, 115, 0.2);
+  --c-ok: #136b4b;
+  --c-error: #a6260b;
+  --c-focus: #8a3f00;
+}

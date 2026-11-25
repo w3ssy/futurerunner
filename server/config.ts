@@ -1,0 +1,174 @@
+import { isValidPasswordHash } from './password.js';
+
+export interface AppConfig {
+  isProduction: boolean;
+  host: string;
+  port: number;
+  passwordHash: string;
+  sessionSecret: string;
+  sessionTtlMs: number;
+  cookieSecure: boolean;
+  /** Fastify trustProxy: false | true | Hop-Anzahl | IP/CIDR-Liste. */
+  trustProxy: boolean | number | string;
+  /** Optional: öffentliche Origin hinter dem Reverse-Proxy, z. B. https://start.example.lan */
+  publicOrigin: string | null;
+  login: {
+    maxFailuresPerIp: number;
+    windowMs: number;
+    lockoutMs: number;
+    maxFailuresGlobal: number;
+    /** Künstliche Verzögerung nach Fehlversuchen (ms). */
+    failureDelayMs: number;
+  };
+  weather: {
+    baseUrl: string;
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  };
+  news: {
+    baseUrl: string;
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+    limit: number;
+  };
+  tv: {
+    senVideoId: string;
+    nasaVideoId: string;
+    youtubeApiKey: string | null;
+    ll2BaseUrl: string;
+    upcomingIntervalMs: number;
+    previousIntervalMs: number;
+    maxLl2RequestsPerHour: number;
+    youtubeIntervalMs: number;
+    youtubeLiveIntervalMs: number;
+    timeoutMs: number;
+  };
+  socialDemoMode: boolean;
+  social: {
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+  };
+  /** Verzeichnis mit dem gebauten Frontend (nur wenn vorhanden). */
+  staticDir: string | null;
+  logLevel: string;
+}
+
+export class ConfigError extends Error {
+  constructor(public readonly problems: string[]) {
+    super(`Ungültige Konfiguration:\n  - ${problems.join('\n  - ')}`);
+  }
+}
+
+function bool(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined || value.trim() === '') return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+function num(value: string | undefined, fallback: number, problems: string[], name: string, min = 0): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min) {
+    problems.push(`${name} muss eine Zahl ≥ ${min} sein (ist: "${value}")`);
+    return fallback;
+  }
+  return n;
+}
+
+function parseTrustProxy(value: string | undefined): boolean | number | string {
+  const v = value?.trim() ?? '';
+  if (v === '' || v.toLowerCase() === 'false') return false;
+  if (v.toLowerCase() === 'true') return true;
+  if (/^\d+$/.test(v)) return Number(v);
+  return v;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: string | null = null): AppConfig {
+  const problems: string[] = [];
+  const isProduction = env.NODE_ENV === 'production';
+
+  const passwordHash = env.DASHBOARD_PASSWORD_HASH?.trim() ?? '';
+  if (!passwordHash) {
+    problems.push('DASHBOARD_PASSWORD_HASH fehlt – erzeugen mit: npm run hash-password');
+  } else if (!isValidPasswordHash(passwordHash)) {
+    problems.push('DASHBOARD_PASSWORD_HASH hat kein gültiges Format (erwartet scrypt:N:r:p:salt:hash)');
+  }
+
+  const sessionSecret = env.SESSION_SECRET?.trim() ?? '';
+  if (sessionSecret.length < 32) {
+    problems.push('SESSION_SECRET fehlt oder ist kürzer als 32 Zeichen');
+  }
+
+  let publicOrigin: string | null = env.PUBLIC_ORIGIN?.trim() || null;
+  if (publicOrigin) {
+    try {
+      publicOrigin = new URL(publicOrigin).origin;
+    } catch {
+      problems.push(`PUBLIC_ORIGIN ist keine gültige URL ("${publicOrigin}")`);
+      publicOrigin = null;
+    }
+  }
+
+  const config: AppConfig = {
+    isProduction,
+    host: env.HOST?.trim() || '0.0.0.0',
+    port: num(env.PORT, 3000, problems, 'PORT', 1),
+    passwordHash,
+    sessionSecret,
+    sessionTtlMs: num(env.SESSION_TTL_HOURS, 12, problems, 'SESSION_TTL_HOURS', 0.01) * 3_600_000,
+    cookieSecure: bool(env.COOKIE_SECURE, isProduction),
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
+    publicOrigin,
+    login: {
+      maxFailuresPerIp: num(env.LOGIN_MAX_FAILURES, 5, problems, 'LOGIN_MAX_FAILURES', 1),
+      windowMs: num(env.LOGIN_WINDOW_MINUTES, 15, problems, 'LOGIN_WINDOW_MINUTES', 1) * 60_000,
+      lockoutMs: num(env.LOGIN_LOCKOUT_MINUTES, 15, problems, 'LOGIN_LOCKOUT_MINUTES', 1) * 60_000,
+      maxFailuresGlobal: num(env.LOGIN_MAX_FAILURES_GLOBAL, 50, problems, 'LOGIN_MAX_FAILURES_GLOBAL', 1),
+      failureDelayMs: 400,
+    },
+    weather: {
+      baseUrl: env.WEATHER_API_URL?.trim() || 'https://api.open-meteo.com/v1/forecast',
+      // Untergrenzen schützen den Anbieter auch vor Fehlkonfiguration
+      cacheTtlMs: num(env.WEATHER_CACHE_SECONDS, 600, problems, 'WEATHER_CACHE_SECONDS', 60) * 1000,
+      retryAfterFailureMs: num(env.WEATHER_RETRY_SECONDS, 60, problems, 'WEATHER_RETRY_SECONDS', 30) * 1000,
+      timeoutMs: num(env.WEATHER_TIMEOUT_SECONDS, 8, problems, 'WEATHER_TIMEOUT_SECONDS', 1) * 1000,
+    },
+    news: {
+      baseUrl: (env.HN_API_URL?.trim() || 'https://hacker-news.firebaseio.com/v0').replace(/\/+$/, ''),
+      cacheTtlMs: num(env.HN_CACHE_SECONDS, 600, problems, 'HN_CACHE_SECONDS', 120) * 1000,
+      retryAfterFailureMs: num(env.HN_RETRY_SECONDS, 120, problems, 'HN_RETRY_SECONDS', 60) * 1000,
+      timeoutMs: num(env.HN_TIMEOUT_SECONDS, 8, problems, 'HN_TIMEOUT_SECONDS', 1) * 1000,
+      limit: Math.round(num(env.HN_ITEMS, 10, problems, 'HN_ITEMS', 1)),
+    },
+    tv: {
+      senVideoId: env.TV_SEN_VIDEO_ID?.trim() || 'fO9e9jnhYK8',
+      nasaVideoId: env.TV_NASA_VIDEO_ID?.trim() || 'ROboUHfPUrU',
+      youtubeApiKey: env.YOUTUBE_API_KEY?.trim() || null,
+      ll2BaseUrl: (env.LL2_API_URL?.trim() || 'https://ll.thespacedevs.com/2.3.0').replace(/\/+$/, ''),
+      upcomingIntervalMs: num(env.LL2_UPCOMING_SECONDS, 900, problems, 'LL2_UPCOMING_SECONDS', 600) * 1000,
+      previousIntervalMs: num(env.LL2_PREVIOUS_SECONDS, 3600, problems, 'LL2_PREVIOUS_SECONDS', 1800) * 1000,
+      maxLl2RequestsPerHour: Math.floor(num(env.LL2_MAX_REQUESTS_PER_HOUR, 12, problems, 'LL2_MAX_REQUESTS_PER_HOUR', 1)),
+      youtubeIntervalMs: num(env.YOUTUBE_CHECK_SECONDS, 900, problems, 'YOUTUBE_CHECK_SECONDS', 300) * 1000,
+      youtubeLiveIntervalMs: num(env.YOUTUBE_LIVE_CHECK_SECONDS, 60, problems, 'YOUTUBE_LIVE_CHECK_SECONDS', 30) * 1000,
+      timeoutMs: num(env.TV_TIMEOUT_SECONDS, 15, problems, 'TV_TIMEOUT_SECONDS', 1) * 1000,
+    },
+    socialDemoMode: bool(env.SOCIAL_DEMO_MODE, false),
+    social: {
+      cacheTtlMs: num(env.SOCIAL_CACHE_SECONDS, 900, problems, 'SOCIAL_CACHE_SECONDS', 300) * 1000,
+      retryAfterFailureMs: num(env.SOCIAL_RETRY_SECONDS, 300, problems, 'SOCIAL_RETRY_SECONDS', 60) * 1000,
+    },
+    staticDir,
+    logLevel: env.LOG_LEVEL?.trim() || 'info',
+  };
+
+  for (const [name, id] of [['TV_SEN_VIDEO_ID', config.tv.senVideoId], ['TV_NASA_VIDEO_ID', config.tv.nasaVideoId]] as const) {
+    if (!/^[\w-]{11}$/.test(id)) problems.push(`${name} ist keine YouTube-Video-ID (11 Zeichen, ist: "${id}")`);
+  }
+  // Free-Tier der Launch Library: 15 Anfragen pro Stunde für alle Endpunkte zusammen
+  if (config.tv.maxLl2RequestsPerHour > 15) problems.push('LL2_MAX_REQUESTS_PER_HOUR darf höchstens 15 sein (Limit der Launch Library)');
+  if (config.news.limit > 30) problems.push('HN_ITEMS darf höchstens 30 sein (jeder Beitrag ist ein eigener Abruf)');
+
+  if (problems.length) throw new ConfigError(problems);
+  return config;
+}
