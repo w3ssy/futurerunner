@@ -368,7 +368,8 @@
 /* ── Programmanzeige: kompakt direkt unter dem Gehäuse ─────────────────── */
 
 .tv-panel {
-  margin-top: 4px;
+  /* Gleicher seitlicher Einzug wie das sichtbare TV-Gehäuse (Korpus x 21–1352 von 1374 px) */
+  margin: 4px 1.53% 0;
   padding: 0.3rem 0.9rem 0.35rem;
   border: 1px solid #354854;
   border-radius: 6px;

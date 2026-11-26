@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { TickerItem, TickerPayload } from '../../shared/types';
 import { formatTime } from '../format';
 
@@ -13,14 +13,19 @@ const SPEED = 70;
 /** Meldungen jünger als das gelten als „Neu“. */
 const FRESH_MS = 45 * 60_000;
 
+type LedState = 'live' | 'stale' | 'wait' | 'error';
+
 /**
- * Laufband im n-tv-Stil mit Kölner Lokalnachrichten (Kölner Stadt-Anzeiger).
+ * Laufband im n-tv-Stil mit Kölner Lokalnachrichten (Kölner Stadt-Anzeiger),
+ * auf der Metallschiene aus dem Grafikpaket (ticker-rail / ticker-badge).
  * Die Liste steht zweimal hintereinander, damit das Band nahtlos endlos läuft;
- * die Kopie ist für Screenreader und Tastatur ausgeblendet. Anhalten mit Maus
- * oder Fokus, bei „Bewegung reduzieren“ steht es still und lässt sich scrollen.
+ * die Kopie ist für Screenreader und Tastatur ausgeblendet. Anhalten per
+ * Pausentaste, Maus oder Fokus; bei „Bewegung reduzieren“ steht das Band
+ * still und lässt sich seitlich scrollen.
  */
 export function KoelnTicker({ data, error, now }: Props) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
   const items = data?.items ?? [];
 
   // Dauer aus der tatsächlichen Breite, damit das Tempo unabhängig von der Textmenge ist
@@ -37,11 +42,13 @@ export function KoelnTicker({ data, error, now }: Props) {
     return () => ro.disconnect();
   }, [items]);
 
+  const led: LedState = data ? (data.stale ? 'stale' : 'live') : error ? 'error' : 'wait';
+
   return (
-    <section className="ticker" aria-labelledby="ticker-title" data-stale={data?.stale || undefined}>
-      <h2 id="ticker-title" className="ticker-label">
-        <span className="ticker-dot" aria-hidden="true" />
-        Köln <span className="ticker-live">Live</span>
+    <section className="ticker" aria-labelledby="ticker-title" data-paused={paused || undefined}>
+      <h2 id="ticker-title" className="ticker-badge">
+        <span className="ticker-led" data-state={led} aria-hidden="true" />
+        Köln <span className="ticker-badge-live">Live</span>
       </h2>
 
       <div className="ticker-window">
@@ -58,19 +65,40 @@ export function KoelnTicker({ data, error, now }: Props) {
       </div>
 
       {data ? (
-        <a className="ticker-source" href={data.sourceUrl} target="_blank" rel="noopener noreferrer" title={tickerStatus(data)}>
-          {data.stale ? <span className="ticker-stale">Veraltet · </span> : null}
-          KStA
-          <span className="sr-only"> – {data.source}, {tickerStatus(data)}</span>
-        </a>
+        <p className="ticker-status" data-state={led} title={data.stale && data.staleReason ? data.staleReason : undefined}>
+          {data.stale ? <span className="ticker-state">Veraltet</span> : <span className="ticker-state ticker-state--live">Stand</span>}
+          <time className="ticker-stand" dateTime={data.fetchedAt}>
+            {formatTime(data.fetchedAt)}
+          </time>
+          <a className="ticker-source" href={data.sourceUrl} target="_blank" rel="noopener noreferrer">
+            KStA
+            <span className="sr-only"> – {data.source}</span>
+          </a>
+        </p>
+      ) : null}
+
+      {items.length ? (
+        <button
+          type="button"
+          className="ticker-pause"
+          aria-pressed={paused}
+          aria-label={paused ? 'Laufband fortsetzen' : 'Laufband anhalten'}
+          title={paused ? 'Fortsetzen' : 'Anhalten'}
+          onClick={() => setPaused((p) => !p)}
+        >
+          {paused ? (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.5 2.5v11l9-5.5z" fill="currentColor" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" />
+            </svg>
+          )}
+        </button>
       ) : null}
     </section>
   );
-}
-
-function tickerStatus(data: TickerPayload) {
-  const base = `Stand ${formatTime(data.fetchedAt)} Uhr`;
-  return data.stale && data.staleReason ? `${base} · ${data.staleReason}` : base;
 }
 
 function TickerList({ items, now, copy = false }: { items: TickerItem[]; now: number; copy?: boolean }) {
