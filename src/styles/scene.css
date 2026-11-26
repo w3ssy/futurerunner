@@ -6,6 +6,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* Eigener Stapelkontext: Bildebenen (z-index) bleiben unter der Abdunklung .viewport-veil */
+  isolation: isolate;
   /* Farbe des oberen Bildrands – füllt die Fläche, wo das Bild mobil nicht hinreicht */
   background: linear-gradient(180deg, #02080b 0%, #061219 55%, #0b1822 100%);
   pointer-events: none;
@@ -29,6 +31,23 @@
   height: 100%;
   object-fit: cover;
   object-position: calc(var(--pos-x) * 100%) calc(var(--pos-y) * 100%);
+  opacity: 0;
+}
+/* Zwei Bildebenen für weiche Szenenwechsel (CityScene.tsx):
+   top = sichtbar, blendet beim Wechsel über dem alten Bild ein;
+   under = altes Bild bleibt darunter voll sichtbar, bis die Blende fertig ist. */
+.city-photo[data-role='under'] {
+  z-index: 0;
+  opacity: 1;
+}
+.city-photo[data-role='top'] {
+  z-index: 1;
+  opacity: 1;
+  transition: opacity var(--scene-fade, 2.5s) ease-in-out;
+}
+.city-stage,
+.city-fx {
+  z-index: 2;
 }
 
 /* Canvas für Regen, Wasserbewegung und Spritzer (siehe sceneFx.ts) */
@@ -147,6 +166,26 @@
   }
 }
 
+/* Gruppe der Positionslichter – deckt die Bühne ab, Kinder positionieren sich darin */
+.fx-lights {
+  position: absolute;
+  inset: 0;
+}
+
+/* Tageszeit: Neon und Positionslichter wirken nachts voll, tagsüber nur angedeutet */
+.fx-neon,
+.fx-lights {
+  transition: opacity 2s ease-in-out;
+}
+.city[data-time='tag'] .fx-neon,
+.city[data-time='tag'] .fx-lights {
+  opacity: 0.3;
+}
+.city:is([data-time='morgen'], [data-time='abend']) .fx-neon,
+.city:is([data-time='morgen'], [data-time='abend']) .fx-lights {
+  opacity: 0.75;
+}
+
 /* Positionslichter: Flugwarnlichter, Dachbaken, Schwebegleiter */
 .fx-light {
   position: absolute;
@@ -258,6 +297,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .city-photo[data-role='top'],
+  .fx-neon,
+  .fx-lights {
+    transition: none;
+  }
   .city-snow,
   .fx-neon::before,
   .fx-neon::after,

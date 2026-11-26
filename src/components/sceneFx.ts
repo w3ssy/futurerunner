@@ -48,10 +48,22 @@ interface Splash {
 
 export interface SceneFx {
   setRain(level: number): void;
+  /** Neues Hintergrundbild; die Wasserbewegung blendet in fadeMs vom alten herüber. */
+  setImage(img: HTMLImageElement, fadeMs: number): void;
+  /** Strömungstempo des Rheins (1 = normal), z. B. aus dem Abfluss am Pegel Köln. */
+  setFlow(factor: number): void;
   stop(): void;
 }
 
-export function startSceneFx(canvas: HTMLCanvasElement, img: HTMLImageElement, initialRain: number): SceneFx {
+export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageElement, initialRain: number): SceneFx {
+  let img = initialImg;
+  let prevImg: HTMLImageElement | null = null;
+  let fadeStart = 0;
+  let fadeMs = 0;
+  let flow = 1;
+  let targetFlow = 1;
+  /** Phase der Wasserbewegung – läuft mit dem Strömungstempo, nicht mit der Uhr. */
+  let tw = 0;
   const ctx = canvas.getContext('2d');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let targetRain = clamp01(initialRain);
@@ -102,23 +114,41 @@ export function startSceneFx(canvas: HTMLCanvasElement, img: HTMLImageElement, i
 
   // Eigene Kopie der gerade gewählten srcset-Variante: Beim <img> meldet naturalWidth
   // eine auf die Pixeldichte umgerechnete Breite, drawImage arbeitet aber in Bitmap-Pixeln.
-  let source: HTMLImageElement | null = null;
-  function sourceImage(): HTMLImageElement | null {
-    const url = img.currentSrc || img.src;
+  const sources = new Map<string, HTMLImageElement>();
+  function sourceImage(el: HTMLImageElement): HTMLImageElement | null {
+    const url = el.currentSrc || el.src;
     if (!url) return null;
-    if (!source || source.src !== url) {
+    let source = sources.get(url);
+    if (!source) {
+      if (sources.size >= 4) sources.delete(sources.keys().next().value as string);
       source = new Image();
       source.decoding = 'async';
       source.src = url;
+      sources.set(url, source);
     }
     return source.complete && source.naturalWidth ? source : null;
   }
 
-  function drawWater() {
-    const src = sourceImage();
-    if (!ctx || !src) return;
+  function drawWater(now: number) {
+    if (!ctx) return;
+    const cur = sourceImage(img);
+    if (!cur) return;
+    const k = prevImg && fadeMs > 0 ? Math.min(1, (now - fadeStart) / fadeMs) : 1;
+    const prev = k < 1 && prevImg ? sourceImage(prevImg) : null;
+    if (k >= 1) prevImg = null;
+    if (prev) {
+      drawWaterFrom(prev, 1);
+      drawWaterFrom(cur, k);
+    } else {
+      drawWaterFrom(cur, 1);
+    }
+  }
+
+  function drawWaterFrom(src: HTMLImageElement, alpha: number) {
+    if (!ctx) return;
     const ss = src.naturalWidth / IMG_W;
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     WATER_POLY.forEach(([x, y], i) => (i ? ctx.lineTo(ox + x * s, oy + y * s) : ctx.moveTo(ox + x * s, oy + y * s)));
     ctx.closePath();
@@ -128,10 +158,10 @@ export function startSceneFx(canvas: HTMLCanvasElement, img: HTMLImageElement, i
     for (let y = WATER_TOP; y < bottom; y += step) {
       const depth = (y - WATER_TOP) / (bottom - WATER_TOP);
       // feine Kräuselung der Lichtspiegelungen
-      const ripple = Math.sin(y * 0.45 - t * 1.7 + Math.sin(y * 0.06 + t * 0.45) * 2.2) * (0.5 + depth * 2.4);
+      const ripple = Math.sin(y * 0.45 - tw * 1.7 + Math.sin(y * 0.06 + tw * 0.45) * 2.2) * (0.5 + depth * 2.4);
       // langsame, breite Dünung: der Fluss hebt und senkt sich ganz leicht
-      const swell = Math.sin(y * 0.07 - t * 0.55) * (0.8 + depth * 2.2);
-      const dy = Math.sin(t * 0.4 + y * 0.025) * (0.4 + depth * 0.9);
+      const swell = Math.sin(y * 0.07 - tw * 0.55) * (0.8 + depth * 2.2);
+      const dy = Math.sin(tw * 0.4 + y * 0.025) * (0.4 + depth * 0.9);
       const dx = ripple + swell;
       ctx.drawImage(src, 0, (y + dy) * ss, src.naturalWidth, step * ss, ox + dx * s, oy + y * s, IMG_W * s, step * s + 0.6);
     }
@@ -201,6 +231,8 @@ export function startSceneFx(canvas: HTMLCanvasElement, img: HTMLImageElement, i
     const dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / FPS;
     last = now;
     t += dt;
+    flow += (targetFlow - flow) * Math.min(1, dt * 0.3);
+    tw += dt * flow;
     rain += (targetRain - rain) * Math.min(1, dt * 0.8);
     if (!ctx) return;
     // Böen: Zwei langsame, gegeneinander verschobene Wellen (≈ 48 s und 2 min)
@@ -209,7 +241,7 @@ export function startSceneFx(canvas: HTMLCanvasElement, img: HTMLImageElement, i
     const level = Math.min(1, rain * (0.5 + 0.8 * g));
     const slant = 0.04 + 0.07 * g;
     ctx.clearRect(0, 0, W, H);
-    drawWater();
+    drawWater(now);
     drawSplashes(dt, level);
     drawRain(dt, level, slant);
   }
@@ -237,6 +269,16 @@ export function startSceneFx(canvas: HTMLCanvasElement, img: HTMLImageElement, i
   return {
     setRain(level) {
       targetRain = clamp01(level);
+    },
+    setImage(next, ms) {
+      if (next === img) return;
+      prevImg = img;
+      img = next;
+      fadeStart = performance.now();
+      fadeMs = Math.max(0, ms);
+    },
+    setFlow(factor) {
+      targetFlow = Number.isFinite(factor) ? Math.min(1.8, Math.max(0.6, factor)) : 1;
     },
     stop() {
       cancelAnimationFrame(raf);

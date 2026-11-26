@@ -2,6 +2,7 @@ import type { WeatherPayload } from '../../shared/types';
 import { clockParts, cm, compass, dayName, formatLongDate, formatTime, relativeAge, shortDate, temp } from '../format';
 import type { SnowState } from './CityScene';
 import type { LightningLevel } from './lightning';
+import type { SceneTime } from '../scene';
 import { LiveClock, SecondsRuler } from './SegmentClock';
 import { RefreshIcon, SnowflakeIcon, WarningIcon, WeatherIcon } from './Icons';
 
@@ -39,18 +40,20 @@ export function rainLevel(data: WeatherPayload | null): number {
   return Math.min(1, Math.max(byCondition[c.condition] ?? 0.1, fromAmount));
 }
 
-/** Wie oft es im Hintergrund hinter den Wolken blitzt. Bei Schnee nie. */
-export function lightningLevel(data: WeatherPayload | null): LightningLevel {
-  if (!data) return 'sometimes';
-  if (snowState(data) === 'now') return 'off';
+/**
+ * Wie oft es im Hintergrund hinter den Wolken blitzt: bei Gewitter oft, bei Regen am
+ * Abend und in der Nacht selten, sonst nie (tagsüber würde der helle Himmel ausbrennen).
+ */
+export function lightningLevel(data: WeatherPayload | null, time: SceneTime): LightningLevel {
+  if (!data || snowState(data) === 'now') return 'off';
   switch (data.current.condition) {
     case 'storm':
       return 'often';
     case 'rain':
     case 'sleet':
-      return 'sometimes';
+      return time === 'abend' || time === 'nacht' ? 'rare' : 'off';
     default:
-      return 'rare';
+      return 'off';
   }
 }
 

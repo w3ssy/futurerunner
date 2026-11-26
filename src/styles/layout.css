@@ -374,6 +374,21 @@
   background:
     linear-gradient(90deg, rgba(2, 7, 10, 0.72) 0%, rgba(2, 7, 10, 0.45) 28%, transparent 52%),
     linear-gradient(0deg, rgba(2, 7, 10, 0.55) 0%, transparent 22%);
+  transition: opacity 2s ease-in-out;
+}
+/* Helle Szenen (Morgen, Tag): Text links braucht mehr Abdunklung */
+.viewport-veil::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    linear-gradient(90deg, rgba(2, 7, 10, 0.72) 0%, rgba(2, 7, 10, 0.5) 30%, rgba(2, 7, 10, 0.18) 46%, transparent 62%),
+    linear-gradient(0deg, rgba(2, 7, 10, 0.4) 0%, transparent 26%);
+  transition: opacity 2s ease-in-out;
+}
+.viewport-scene:has(.city:is([data-time='tag'], [data-time='morgen'])) .viewport-veil::after {
+  opacity: 1;
 }
 
 /* ── Wetteranzeige ────────────────────────────────────────────────────── */

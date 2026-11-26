@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
 import { formatTime } from '../format';
+import { sceneWeather, timeOfDay } from '../scene';
 import { CityScene } from './CityScene';
 import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherScene';
 import { ForecastTape } from './ForecastTape';
@@ -40,7 +41,10 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
 
   const snow = snowState(weather.data);
   const rain = rainLevel(weather.data);
-  const lightning = lightningLevel(weather.data);
+  const today = weather.data?.days[0];
+  const sceneTime = timeOfDay(now, today?.sunrise, today?.sunset);
+  const sceneKind = sceneWeather(weather.data, snow === 'now');
+  const lightning = lightningLevel(weather.data, sceneTime);
 
   // Sitzungsablauf auch ohne weiteren Request bemerken
   useEffect(() => {
@@ -94,7 +98,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       <main id="main" ref={mainRef} className="deck">
         <div className="viewport">
           <div className="viewport-scene" aria-hidden="true">
-            <CityScene snow={snow} rain={rain} lightning={lightning} />
+            <CityScene time={sceneTime} weather={sceneKind} snow={snow} rain={rain} lightning={lightning} />
             <div className="viewport-veil" />
           </div>
           <WeatherReadout
