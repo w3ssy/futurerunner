@@ -21,12 +21,15 @@ interface Props {
   onLoggedOut: () => void;
 }
 
-// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Ticker 5, Social 15 Minuten).
+// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Ticker 5, Rhein 15, Social 15 Minuten).
 // Das TV-Programm wird minütlich gelesen, kommt aber aus dem gemeinsamen Server-Cache.
 const WEATHER_INTERVAL = 5 * 60_000;
 const TV_INTERVAL = 60_000;
 const NEWS_INTERVAL = 10 * 60_000;
 const TICKER_INTERVAL = 5 * 60_000;
+const RHINE_INTERVAL = 15 * 60_000;
+/** Mittlerer Abfluss des Rheins in Köln (m³/s) – entspricht normalem Strömungstempo im Bild. */
+const RHINE_MEAN_Q = 2100;
 const SOCIAL_INTERVAL = 15 * 60_000;
 
 export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLoggedOut }: Props) {
@@ -34,6 +37,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const weather = usePolling(api.weather, WEATHER_INTERVAL, onExpired);
   const news = usePolling(api.news, NEWS_INTERVAL, onExpired);
   const ticker = usePolling(api.ticker, TICKER_INTERVAL, onExpired);
+  const rhine = usePolling(api.rhine, RHINE_INTERVAL, onExpired);
   const tv = usePolling(api.tv, TV_INTERVAL, onExpired);
   const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -45,6 +49,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const sceneTime = timeOfDay(now, today?.sunrise, today?.sunset);
   const sceneKind = sceneWeather(weather.data, snow === 'now');
   const lightning = lightningLevel(weather.data, sceneTime);
+  const flow = rhine.data?.dischargeM3s ? rhine.data.dischargeM3s / RHINE_MEAN_Q : 1;
 
   // Sitzungsablauf auch ohne weiteren Request bemerken
   useEffect(() => {
@@ -98,7 +103,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       <main id="main" ref={mainRef} className="deck">
         <div className="viewport">
           <div className="viewport-scene" aria-hidden="true">
-            <CityScene time={sceneTime} weather={sceneKind} snow={snow} rain={rain} lightning={lightning} />
+            <CityScene time={sceneTime} weather={sceneKind} snow={snow} rain={rain} lightning={lightning} flow={flow} />
             <div className="viewport-veil" />
           </div>
           <WeatherReadout
@@ -108,6 +113,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             now={now}
             snow={snow}
             onRefresh={weather.refresh}
+            rhine={{ data: rhine.data, error: rhine.error }}
           />
           <KoelnTicker data={ticker.data} error={ticker.error} now={now} />
           <ForecastTape data={weather.data} />

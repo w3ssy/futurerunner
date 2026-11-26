@@ -33,6 +33,13 @@ export interface AppConfig {
     timeoutMs: number;
     limit: number;
   };
+  rhine: {
+    baseUrl: string;
+    station: string;
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  };
   ticker: {
     feedUrl: string;
     cacheTtlMs: number;
@@ -148,6 +155,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       retryAfterFailureMs: num(env.HN_RETRY_SECONDS, 120, problems, 'HN_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.HN_TIMEOUT_SECONDS, 8, problems, 'HN_TIMEOUT_SECONDS', 1) * 1000,
       limit: Math.round(num(env.HN_ITEMS, 10, problems, 'HN_ITEMS', 1)),
+    },
+    rhine: {
+      baseUrl: (env.RHINE_API_URL?.trim() || 'https://www.pegelonline.wsv.de/webservices/rest-api/v2').replace(/\/+$/, ''),
+      station: env.RHINE_STATION?.trim() || 'KÖLN',
+      // Messwerte kommen alle 15 Minuten – öfter abzurufen bringt nichts
+      cacheTtlMs: num(env.RHINE_CACHE_SECONDS, 900, problems, 'RHINE_CACHE_SECONDS', 300) * 1000,
+      retryAfterFailureMs: num(env.RHINE_RETRY_SECONDS, 300, problems, 'RHINE_RETRY_SECONDS', 60) * 1000,
+      timeoutMs: num(env.RHINE_TIMEOUT_SECONDS, 10, problems, 'RHINE_TIMEOUT_SECONDS', 1) * 1000,
     },
     ticker: {
       feedUrl: env.TICKER_FEED_URL?.trim() || 'https://feed.ksta.de/feed/rss/koeln/index.rss',

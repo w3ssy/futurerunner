@@ -595,6 +595,98 @@
   font-size: var(--fs-xs);
   color: var(--scene-ink-dim);
 }
+/* Kapselzeile: Schnee und Rhein nebeneinander, bricht auf schmalen Breiten um */
+.capsules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-3);
+  /* darf breiter werden als der Textblock (.readout max. 44rem), damit beide nebeneinander passen */
+  width: max-content;
+  max-width: 88cqi;
+}
+.capsules > .capsule {
+  margin-top: 0;
+}
+
+/* Rheinpegel */
+.rhine {
+  padding-right: 1.4rem;
+}
+.rhine-icon {
+  flex: none;
+  font-size: 1.7rem;
+  color: var(--scene-ink);
+}
+.rhine-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  font-size: clamp(1.2rem, 1rem + 0.8cqi, 1.5rem);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.rhine-name {
+  color: var(--scene-ink-dim);
+  font-weight: 500;
+}
+.rhine-level {
+  font-variant-numeric: tabular-nums;
+}
+.rhine-trend {
+  font-size: 0.72em;
+  font-weight: 500;
+  color: var(--scene-ink-dim);
+}
+.rhine-trend[data-trend='steigend'] {
+  color: var(--scene-amber);
+}
+.rhine-flag {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--scene-amber);
+}
+.rhine-detail {
+  font-size: var(--fs-xs);
+  color: var(--scene-ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.rhine-stale {
+  color: #ffc14d;
+}
+.rhine-spark {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  gap: 0.1rem;
+  width: 5.5rem;
+  margin: 0;
+  color: var(--scene-amber);
+}
+.rhine-spark svg {
+  display: block;
+  width: 100%;
+  height: 1.8rem;
+  overflow: visible;
+}
+.rhine-spark-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--scene-ink-faint);
+}
+/* Hoch- bzw. Niedrigwasser: Amberrand wie bei „Schnee in Sicht“, Zustand steht als Text in .rhine-flag */
+.rhine[data-state='high'],
+.rhine[data-state='low'] {
+  box-shadow:
+    0 0 0 2px var(--scene-amber),
+    0 0 22px rgba(255, 154, 46, 0.3);
+  border-radius: 10px;
+}
+
 /* Schnee in Sicht: Eisrand, Ausrufezeichen-Plakette und größere Zeile */
 .snow:is([data-state='soon'], [data-state='now']) {
   box-shadow:

@@ -137,6 +137,40 @@ export interface NewsItem {
   discussionUrl: string;
 }
 
+// ── Rheinpegel Köln ──────────────────────────────────────────────────────
+
+export type RhineTrend = 'steigend' | 'fallend' | 'gleich';
+/** Einordnung von PEGELONLINE (stateMnwMhw): Niedrig-, Normal-, Hochwasser. */
+export type RhineState = 'low' | 'normal' | 'high' | 'unknown';
+/** Kölner Hochwassermarke I (620 cm) bzw. II (830 cm) erreicht. */
+export type RhineAlert = null | 'mark1' | 'mark2';
+
+export interface RhinePoint {
+  t: string;
+  /** Wasserstand in cm. */
+  v: number;
+}
+
+export interface RhinePayload {
+  source: string;
+  station: string;
+  /** Wasserstand in cm am Pegel. */
+  levelCm: number;
+  measuredAt: string;
+  trend: RhineTrend;
+  /** Änderung in cm pro Stunde über die letzten 3 h; null bei zu kurzer Reihe. */
+  trendCmPerHour: number | null;
+  /** Stündliche Werte der letzten 48 h, älteste zuerst. */
+  history: RhinePoint[];
+  waterTempC: number | null;
+  dischargeM3s: number | null;
+  state: RhineState;
+  alert: RhineAlert;
+  fetchedAt: string;
+  stale: boolean;
+  staleReason: string | null;
+}
+
 // ── Köln-Ticker ──────────────────────────────────────────────────────────
 
 export interface TickerItem {

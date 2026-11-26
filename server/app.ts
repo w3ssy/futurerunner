@@ -9,6 +9,7 @@ import { WeatherService, WeatherUnavailableError } from './weather.js';
 import { TvService } from './tv.js';
 import { NewsService, NewsUnavailableError } from './news.js';
 import { TickerService, TickerUnavailableError } from './ticker.js';
+import { RhineService, RhineUnavailableError } from './rhine.js';
 import { createSocialService, type SocialService } from './social.js';
 import type { ApiError, SessionInfo } from '../shared/types.js';
 
@@ -66,6 +67,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
   const tv = new TvService({ ...config.tv, fetchImpl: deps.fetchImpl, now, log: app.log });
   const news = new NewsService({ ...config.news, fetchImpl: deps.fetchImpl, now, log: app.log });
   const ticker = new TickerService({ ...config.ticker, fetchImpl: deps.fetchImpl, now, log: app.log });
+  const rhine = new RhineService({ ...config.rhine, fetchImpl: deps.fetchImpl, now, log: app.log });
   const social = deps.socialService ?? createSocialService(config.socialDemoMode, { ...config.social, now, log: app.log });
 
   const sweeper = setInterval(() => {
@@ -228,6 +230,17 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       } catch (err) {
         if (err instanceof TickerUnavailableError) {
           return apiError(reply, 503, { error: 'ticker_unavailable', message: err.message });
+        }
+        throw err;
+      }
+    });
+
+    priv.get('/api/rhine', async (_req, reply) => {
+      try {
+        return await rhine.get();
+      } catch (err) {
+        if (err instanceof RhineUnavailableError) {
+          return apiError(reply, 503, { error: 'rhine_unavailable', message: err.message });
         }
         throw err;
       }

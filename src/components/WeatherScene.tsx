@@ -1,9 +1,10 @@
-import type { WeatherPayload } from '../../shared/types';
+import type { RhinePayload, WeatherPayload } from '../../shared/types';
 import { clockParts, cm, compass, dayName, formatLongDate, formatTime, relativeAge, shortDate, temp } from '../format';
 import type { SnowState } from './CityScene';
 import type { LightningLevel } from './lightning';
 import type { SceneTime } from '../scene';
 import { LiveClock, SecondsRuler } from './SegmentClock';
+import { RhineCapsule } from './RhineCapsule';
 import { RefreshIcon, SnowflakeIcon, WarningIcon, WeatherIcon } from './Icons';
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
   now: number;
   snow: SnowState;
   onRefresh: () => void;
+  rhine?: { data: RhinePayload | null; error: string | null };
 }
 
 export function snowState(data: WeatherPayload | null): SnowState {
@@ -58,7 +60,7 @@ export function lightningLevel(data: WeatherPayload | null, time: SceneTime): Li
 }
 
 /** Hauptanzeige über der Stadt: Ort, Uhr, aktuelles Wetter, Schnee, Abrufstatus. */
-export function WeatherReadout({ data, error, loading, now, snow, onRefresh }: Props) {
+export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhine }: Props) {
   const { hhmm, ss } = clockParts(now);
 
   return (
@@ -74,7 +76,10 @@ export function WeatherReadout({ data, error, loading, now, snow, onRefresh }: P
       {data ? (
         <>
           <Current data={data} />
-          <SnowCapsule data={data} state={snow} />
+          <div className="capsules">
+            <SnowCapsule data={data} state={snow} />
+            {rhine ? <RhineCapsule data={rhine.data} error={rhine.error} /> : null}
+          </div>
           <div className="fetch">
             <FetchStatus data={data} now={now} clientError={error} />
             <button type="button" className="chip-btn" onClick={onRefresh} disabled={loading}>

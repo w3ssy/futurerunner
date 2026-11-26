@@ -71,6 +71,20 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Angezeigt werden Platz, Titel, Domain, Punkte und Kommentare. Der Titel führt zum Artikel, die Kommentarzahl zur HN-Diskussion. Links werden nur übernommen, wenn sie `http`/`https` sind. Gelöschte Beiträge entfallen.
 - Cache 10 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/news` mit 503.
 
+## Stadtszene
+
+- 20 Hintergründe in `design/assets/hintergruende/` (morgen/tag/abend/nacht × klar/bewoelkt/nebel/regen/schnee), aufbereitet mit `python scripts/build-scenes.py` nach `src/assets/design/scene/`.
+- Tageszeit aus Sonnenauf- und -untergang, Wetterlage aus dem aktuellen Wetter. Wechsel werden weich überblendet; beim Laden spult ein kurzer Zeitraffer durch einen ganzen Tag bis zur aktuellen Szene.
+- Zum Testen erzwingt `?scene=tag-schnee` (o. Ä.) eine Szene.
+
+## Rheinpegel Köln
+
+- Kapsel neben der Schneemeldung: Wasserstand am Pegel Köln mit Tendenz (steigend/fallend/gleich, aus den letzten 3 Stunden), Wassertemperatur, Abfluss und Verlauf der letzten 48 Stunden.
+- Quelle: [PEGELONLINE](https://www.pegelonline.wsv.de/) der Wasserstraßen- und Schifffahrtsverwaltung, REST-API v2 ohne Schlüssel (`RHINE_STATION`, Standard `KÖLN`). Je Aktualisierung zwei Anfragen.
+- Ab Kölner Hochwassermarke I (6,20 m) bzw. II (8,30 m) oder bei Einstufung „Hochwasser“ durch PEGELONLINE erscheint ein Hinweis als Text; bei „Niedrigwasser“ ebenso.
+- Der Abfluss bestimmt das Strömungstempo der Wasserbewegung im Stadtbild.
+- Cache 15 Minuten (so oft kommen neue Messwerte). Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/rhine` mit 503.
+
 ## Köln-Ticker
 
 - Laufband im n-tv-Stil unten im Stadtbild, gespeist aus dem RSS-Feed des [Kölner Stadt-Anzeigers](https://www.ksta.de/koeln) (Ressort Köln, `TICKER_FEED_URL`).
