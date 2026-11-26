@@ -991,7 +991,13 @@
     overflow: hidden;
   }
   .deck {
-    grid-template-columns: minmax(0, 1fr) min(32.6%, calc((100dvh - 8.5rem) * 0.66));
+    /* Größe der rechten Spalte und damit des TV-Gehäuses (Breite → Höhe über 1374:1145).
+       0.7 = 30 % kleiner als die ursprüngliche Drittelspalte; die frei werdende Höhe
+       bekommen die Hacker News. */
+    --rack-scale: 0.7;
+    grid-template-columns:
+      minmax(0, 1fr)
+      min(calc(32.6% * var(--rack-scale)), calc((100dvh - 8.5rem) * 0.66 * var(--rack-scale)));
   }
   .viewport {
     min-height: 0;
