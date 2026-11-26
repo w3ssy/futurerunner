@@ -17,6 +17,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/scene.css';
 import './styles/layout.css';
+import './styles/ticker.css';
 import './styles/tv.css';
 import './styles/login.css';
 

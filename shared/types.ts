@@ -137,6 +137,30 @@ export interface NewsItem {
   discussionUrl: string;
 }
 
+// ── Köln-Ticker ──────────────────────────────────────────────────────────
+
+export interface TickerItem {
+  /** guid aus dem Feed (sonst die URL). */
+  id: string;
+  title: string;
+  /** Artikel auf ksta.de (nur https). */
+  url: string;
+  /** Ressort bzw. Stadtbezirk, z. B. „Köln“, „Ehrenfeld“, „Sport“. */
+  section: string;
+  publishedAt: string;
+  /** Hinter der Bezahlschranke (KStA+). */
+  paid: boolean;
+}
+
+export interface TickerPayload {
+  source: string;
+  sourceUrl: string;
+  items: TickerItem[];
+  fetchedAt: string;
+  stale: boolean;
+  staleReason: string | null;
+}
+
 export interface NewsPayload {
   source: string;
   items: NewsItem[];

@@ -8,6 +8,7 @@ import { verifyPassword } from './password.js';
 import { WeatherService, WeatherUnavailableError } from './weather.js';
 import { TvService } from './tv.js';
 import { NewsService, NewsUnavailableError } from './news.js';
+import { TickerService, TickerUnavailableError } from './ticker.js';
 import { createSocialService, type SocialService } from './social.js';
 import type { ApiError, SessionInfo } from '../shared/types.js';
 
@@ -64,6 +65,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
   });
   const tv = new TvService({ ...config.tv, fetchImpl: deps.fetchImpl, now, log: app.log });
   const news = new NewsService({ ...config.news, fetchImpl: deps.fetchImpl, now, log: app.log });
+  const ticker = new TickerService({ ...config.ticker, fetchImpl: deps.fetchImpl, now, log: app.log });
   const social = deps.socialService ?? createSocialService(config.socialDemoMode, { ...config.social, now, log: app.log });
 
   const sweeper = setInterval(() => {
@@ -215,6 +217,17 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       } catch (err) {
         if (err instanceof NewsUnavailableError) {
           return apiError(reply, 503, { error: 'news_unavailable', message: err.message });
+        }
+        throw err;
+      }
+    });
+
+    priv.get('/api/ticker', async (_req, reply) => {
+      try {
+        return await ticker.get();
+      } catch (err) {
+        if (err instanceof TickerUnavailableError) {
+          return apiError(reply, 503, { error: 'ticker_unavailable', message: err.message });
         }
         throw err;
       }

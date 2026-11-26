@@ -5,6 +5,7 @@ import { formatTime } from '../format';
 import { CityScene } from './CityScene';
 import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherScene';
 import { ForecastTape } from './ForecastTape';
+import { KoelnTicker } from './KoelnTicker';
 import { NewsFeed } from './NewsFeed';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
@@ -19,17 +20,19 @@ interface Props {
   onLoggedOut: () => void;
 }
 
-// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Social 15 Minuten).
+// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Ticker 5, Social 15 Minuten).
 // Das TV-Programm wird minütlich gelesen, kommt aber aus dem gemeinsamen Server-Cache.
 const WEATHER_INTERVAL = 5 * 60_000;
 const TV_INTERVAL = 60_000;
 const NEWS_INTERVAL = 10 * 60_000;
+const TICKER_INTERVAL = 5 * 60_000;
 const SOCIAL_INTERVAL = 15 * 60_000;
 
 export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLoggedOut }: Props) {
   const now = useNow(1000);
   const weather = usePolling(api.weather, WEATHER_INTERVAL, onExpired);
   const news = usePolling(api.news, NEWS_INTERVAL, onExpired);
+  const ticker = usePolling(api.ticker, TICKER_INTERVAL, onExpired);
   const tv = usePolling(api.tv, TV_INTERVAL, onExpired);
   const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -102,6 +105,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             snow={snow}
             onRefresh={weather.refresh}
           />
+          <KoelnTicker data={ticker.data} error={ticker.error} now={now} />
           <ForecastTape data={weather.data} />
         </div>
 

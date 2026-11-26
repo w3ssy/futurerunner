@@ -33,6 +33,14 @@ export interface AppConfig {
     timeoutMs: number;
     limit: number;
   };
+  ticker: {
+    feedUrl: string;
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+    limit: number;
+    maxAgeMs: number;
+  };
   tv: {
     senVideoId: string;
     nasaVideoId: string;
@@ -141,6 +149,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       timeoutMs: num(env.HN_TIMEOUT_SECONDS, 8, problems, 'HN_TIMEOUT_SECONDS', 1) * 1000,
       limit: Math.round(num(env.HN_ITEMS, 10, problems, 'HN_ITEMS', 1)),
     },
+    ticker: {
+      feedUrl: env.TICKER_FEED_URL?.trim() || 'https://feed.ksta.de/feed/rss/koeln/index.rss',
+      // Der Feed ist ca. 0,5 MB groß – nicht öfter als alle 2 Minuten holen
+      cacheTtlMs: num(env.TICKER_CACHE_SECONDS, 300, problems, 'TICKER_CACHE_SECONDS', 120) * 1000,
+      retryAfterFailureMs: num(env.TICKER_RETRY_SECONDS, 120, problems, 'TICKER_RETRY_SECONDS', 60) * 1000,
+      timeoutMs: num(env.TICKER_TIMEOUT_SECONDS, 10, problems, 'TICKER_TIMEOUT_SECONDS', 1) * 1000,
+      limit: Math.round(num(env.TICKER_ITEMS, 20, problems, 'TICKER_ITEMS', 1)),
+      maxAgeMs: num(env.TICKER_MAX_AGE_HOURS, 36, problems, 'TICKER_MAX_AGE_HOURS', 1) * 3_600_000,
+    },
     tv: {
       senVideoId: env.TV_SEN_VIDEO_ID?.trim() || 'fO9e9jnhYK8',
       nasaVideoId: env.TV_NASA_VIDEO_ID?.trim() || 'ROboUHfPUrU',
@@ -168,6 +185,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
   // Free-Tier der Launch Library: 15 Anfragen pro Stunde für alle Endpunkte zusammen
   if (config.tv.maxLl2RequestsPerHour > 15) problems.push('LL2_MAX_REQUESTS_PER_HOUR darf höchstens 15 sein (Limit der Launch Library)');
   if (config.news.limit > 30) problems.push('HN_ITEMS darf höchstens 30 sein (jeder Beitrag ist ein eigener Abruf)');
+
+  try {
+    if (new URL(config.ticker.feedUrl).protocol !== 'https:') problems.push('TICKER_FEED_URL muss mit https:// beginnen');
+  } catch {
+    problems.push(`TICKER_FEED_URL ist keine gültige URL ("${config.ticker.feedUrl}")`);
+  }
+  if (config.ticker.limit > 50) problems.push('TICKER_ITEMS darf höchstens 50 sein');
 
   if (problems.length) throw new ConfigError(problems);
   return config;

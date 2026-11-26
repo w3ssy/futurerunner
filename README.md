@@ -71,6 +71,13 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Angezeigt werden Platz, Titel, Domain, Punkte und Kommentare. Der Titel führt zum Artikel, die Kommentarzahl zur HN-Diskussion. Links werden nur übernommen, wenn sie `http`/`https` sind. Gelöschte Beiträge entfallen.
 - Cache 10 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/news` mit 503.
 
+## Köln-Ticker
+
+- Laufband im n-tv-Stil unten im Stadtbild, gespeist aus dem RSS-Feed des [Kölner Stadt-Anzeigers](https://www.ksta.de/koeln) (Ressort Köln, `TICKER_FEED_URL`).
+- Neueste Meldungen zuerst, standardmäßig 20 aus den letzten 36 Stunden. Jede Meldung zeigt Uhrzeit, Ressort bzw. Stadtbezirk und Schlagzeile und führt zum Artikel. Artikel hinter der Bezahlschranke tragen „KStA+“. Gewinnspiele und Fremdlinks fallen heraus.
+- Das Band hält an, solange die Maus darauf liegt oder ein Link den Fokus hat. Bei „Bewegung reduzieren“ steht es still und lässt sich seitlich scrollen.
+- Cache 5 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/ticker` mit 503.
+
 ## Orbit TV
 
 Kleiner Röhrenfernseher neben der Wetteranzeige. Er startet stumm, lässt sich ausschalten und merkt sich Modus und Ein/Aus im Browser.
