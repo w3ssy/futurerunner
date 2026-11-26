@@ -75,11 +75,12 @@ export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhi
 
       {data ? (
         <>
-          <Current data={data} />
-          <div className="capsules">
-            <SnowCapsule data={data} state={snow} />
-            {rhine ? <RhineCapsule data={rhine.data} error={rhine.error} /> : null}
-          </div>
+          <Current data={data} snow={snow} />
+          {rhine ? (
+            <div className="capsules">
+              <RhineCapsule data={rhine.data} error={rhine.error} />
+            </div>
+          ) : null}
           <div className="fetch">
             <FetchStatus data={data} now={now} clientError={error} />
             <button type="button" className="chip-btn" onClick={onRefresh} disabled={loading}>
@@ -95,7 +96,7 @@ export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhi
   );
 }
 
-function Current({ data }: { data: WeatherPayload }) {
+function Current({ data, snow }: { data: WeatherPayload; snow: SnowState }) {
   const c = data.current;
   const rounded = Math.round(c.temperature);
   return (
@@ -130,50 +131,55 @@ function Current({ data }: { data: WeatherPayload }) {
               <dd>{c.precipitation.toLocaleString('de-DE')} mm</dd>
             </div>
           ) : null}
+          <SnowFact data={data} state={snow} />
         </dl>
       </div>
     </div>
   );
 }
 
-function SnowCapsule({ data, state }: { data: WeatherPayload; state: SnowState }) {
+/**
+ * Schnee als dezenter Eintrag in der Faktenzeile. Kommt Schnee oder schneit es,
+ * wird der Eintrag eisblau mit „!“-Plakette; Einzelheiten stehen im Tooltip
+ * und für Screenreader im Text.
+ */
+function SnowFact({ data, state }: { data: WeatherPayload; state: SnowState }) {
   const s = data.nextSnow;
-  let headline: string;
+  let short: string;
   let detail: string;
 
   if (state === 'now') {
-    headline = 'Es schneit';
     const todayAmount = data.days[0]?.snowfallSum ?? 0;
+    short = todayAmount >= 0.1 ? `es schneit · ca. ${cm(todayAmount)}` : 'es schneit';
     detail = todayAmount >= 0.1 ? `Heute insgesamt ca. ${cm(todayAmount)} erwartet` : 'Menge laut Prognose gering';
   } else if (s) {
-    const when = s.daysAhead === 0 ? 'Heute' : s.daysAhead === 1 ? 'Morgen' : `${dayName(s.date, data.today, true)}, ${shortDate(s.date)}`;
-    headline = s.daysAhead <= 1 ? `${when} Schnee` : `Schnee am ${when}`;
+    const when = s.daysAhead === 0 ? 'heute' : s.daysAhead === 1 ? 'morgen' : `${dayName(s.date, data.today, true)}, ${shortDate(s.date)}`;
+    short = s.amountCm !== null ? `${when} · ca. ${cm(s.amountCm)}` : when;
     const parts = [s.amountCm !== null ? `ca. ${cm(s.amountCm)} Neuschnee` : 'Menge nicht angegeben'];
     if (s.daysAhead > 1) parts.push(`in ${s.daysAhead} Tagen`);
     if (s.probability !== null) parts.push(`Niederschlagsrisiko ${s.probability} %`);
     detail = parts.join(' · ');
   } else {
-    headline = 'Kein Schnee in Sicht';
+    short = 'nicht in Sicht';
     detail = `Keine Schneeprognose für die nächsten ${data.snowHorizonDays} Tage`;
   }
 
   return (
-    <div className="capsule plate snow" data-state={state} role="group" aria-labelledby="snow-title">
-      <h2 id="snow-title" className="sr-only">
-        Nächster Schneefall
-      </h2>
-      <SnowflakeIcon className="snow-icon" />
-      <div className="snow-text">
-        <p className="snow-headline">
-          {state !== 'none' ? (
-            <span className="snow-flag" aria-hidden="true">
-              !
-            </span>
-          ) : null}
-          {headline}
-        </p>
-        <p className="snow-detail">{detail}</p>
-      </div>
+    <div className="snow-fact" data-state={state} title={detail}>
+      <dt>
+        {state !== 'none' ? (
+          <span className="snow-flag" aria-hidden="true">
+            !
+          </span>
+        ) : (
+          <SnowflakeIcon className="snow-fact-icon" />
+        )}
+        Schnee
+      </dt>
+      <dd>
+        {short}
+        <span className="sr-only"> ({detail})</span>
+      </dd>
     </div>
   );
 }

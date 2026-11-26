@@ -579,23 +579,7 @@
   padding: 0.7rem 1.9rem 0.75rem 1.6rem;
   text-shadow: none;
 }
-.snow-icon {
-  font-size: 1.7rem;
-  color: var(--scene-ink);
-}
-.snow-headline {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: clamp(1.2rem, 1rem + 0.8cqi, 1.5rem);
-  font-weight: 600;
-  line-height: 1.2;
-}
-.snow-detail {
-  font-size: var(--fs-xs);
-  color: var(--scene-ink-dim);
-}
-/* Kapselzeile: Schnee und Rhein nebeneinander, bricht auf schmalen Breiten um */
+/* Kapselzeile unter dem aktuellen Wetter (Rheinpegel) */
 .capsules {
   display: flex;
   flex-wrap: wrap;
@@ -687,16 +671,24 @@
   border-radius: 10px;
 }
 
-/* Schnee in Sicht: Eisrand, Ausrufezeichen-Plakette und größere Zeile */
-.snow:is([data-state='soon'], [data-state='now']) {
-  box-shadow:
-    0 0 0 2px var(--scene-ice),
-    0 0 22px rgba(207, 238, 248, 0.35);
-  border-radius: 10px;
+/* Schnee als Eintrag in der Faktenzeile: dezent, bei Schnee in Sicht eisblau mit Plakette */
+.current-facts .snow-fact dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
 }
-.snow:is([data-state='soon'], [data-state='now']) .snow-icon,
-.snow:is([data-state='soon'], [data-state='now']) .snow-headline {
+.snow-fact-icon {
+  font-size: 0.95em;
+}
+.snow-fact:is([data-state='soon'], [data-state='now']) dt,
+.snow-fact:is([data-state='soon'], [data-state='now']) dd {
   color: var(--scene-ice);
+  font-weight: 600;
+}
+.snow-fact .snow-flag {
+  width: 1.05em;
+  height: 1.05em;
+  font-size: 0.75em;
 }
 .snow-flag {
   display: inline-grid;
@@ -1171,6 +1163,30 @@
   }
   .tape-day {
     padding-block: 0.45rem;
+  }
+}
+
+/* Kopfleiste mit Schienengrafik: „Abmelden“ sitzt allein auf dem Endpanel
+   (Bild x 1600–2130), Sitzung und Tagmodus stehen links vor der schrägen Fuge
+   (Bild x 1520–1600) – so liegt kein Text auf Fuge oder Schrauben. Die Fuge
+   übernimmt die Rolle des Trennstrichs. Maße als Vielfache von --bar-h (Bild 124 px hoch). */
+@media (min-width: 1001px) {
+  .bar--top {
+    position: relative;
+  }
+  .bar-actions {
+    /* rechtes Ende vor der Fuge: (2160 − 1520) / 124 × Höhe, abzüglich Innenabstand, plus Luft */
+    margin-right: calc(var(--bar-h) * (640 / 124 - 0.55) + 0.9rem);
+  }
+  .bar-actions .bar-sep {
+    display: none;
+  }
+  .bar-actions > .bar-btn:last-child {
+    position: absolute;
+    top: 50%;
+    /* mittig im Endpanel (Bild x 1600–2130 → 30–560 px vom rechten Rand) */
+    right: calc(var(--bar-h) * (295 / 124));
+    translate: 50% -50%;
   }
 }
 
