@@ -3,7 +3,7 @@ import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
 import { formatTime } from '../format';
 import { CityScene } from './CityScene';
-import { WeatherReadout, snowState } from './WeatherScene';
+import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherScene';
 import { ForecastTape } from './ForecastTape';
 import { NewsFeed } from './NewsFeed';
 import { OrbitTv } from './OrbitTv';
@@ -36,6 +36,8 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const mainRef = useRef<HTMLElement>(null);
 
   const snow = snowState(weather.data);
+  const rain = rainLevel(weather.data);
+  const lightning = lightningLevel(weather.data);
 
   // Sitzungsablauf auch ohne weiteren Request bemerken
   useEffect(() => {
@@ -89,7 +91,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       <main id="main" ref={mainRef} className="deck">
         <div className="viewport">
           <div className="viewport-scene" aria-hidden="true">
-            <CityScene snow={snow} />
+            <CityScene snow={snow} rain={rain} lightning={lightning} />
             <div className="viewport-veil" />
           </div>
           <WeatherReadout

@@ -1,6 +1,7 @@
 import type { WeatherPayload } from '../../shared/types';
 import { clockParts, cm, compass, dayName, formatLongDate, formatTime, relativeAge, shortDate, temp } from '../format';
 import type { SnowState } from './CityScene';
+import type { LightningLevel } from './lightning';
 import { LiveClock, SecondsRuler } from './SegmentClock';
 import { RefreshIcon, SnowflakeIcon, WarningIcon, WeatherIcon } from './Icons';
 
@@ -18,6 +19,39 @@ export function snowState(data: WeatherPayload | null): SnowState {
   if (data.current.condition === 'snow' || data.current.snowfall > 0) return 'now';
   if (data.nextSnow && data.nextSnow.daysAhead <= 4) return 'soon';
   return 'none';
+}
+
+/**
+ * Regenstärke (0–1) für die Animation im Hintergrund. Das Bild zeigt ohnehin Regen,
+ * darum bleibt bei trockenem Wetter ein Hauch übrig; bei Schneefall gar keiner.
+ */
+export function rainLevel(data: WeatherPayload | null): number {
+  if (!data) return 0.45;
+  const c = data.current;
+  if (snowState(data) === 'now') return 0;
+  const byCondition: Partial<Record<WeatherPayload['current']['condition'], number>> = {
+    storm: 1,
+    rain: 0.75,
+    sleet: 0.55,
+    drizzle: 0.4,
+  };
+  const fromAmount = c.precipitation > 0 ? 0.35 + c.precipitation * 0.15 : 0;
+  return Math.min(1, Math.max(byCondition[c.condition] ?? 0.1, fromAmount));
+}
+
+/** Wie oft es im Hintergrund hinter den Wolken blitzt. Bei Schnee nie. */
+export function lightningLevel(data: WeatherPayload | null): LightningLevel {
+  if (!data) return 'sometimes';
+  if (snowState(data) === 'now') return 'off';
+  switch (data.current.condition) {
+    case 'storm':
+      return 'often';
+    case 'rain':
+    case 'sleet':
+      return 'sometimes';
+    default:
+      return 'rare';
+  }
 }
 
 /** Hauptanzeige über der Stadt: Ort, Uhr, aktuelles Wetter, Schnee, Abrufstatus. */

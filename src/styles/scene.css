@@ -11,6 +11,16 @@
   pointer-events: none;
 }
 
+.city-frame {
+  position: absolute;
+  inset: 0;
+  /* Bildausschnitt (object-position) – gilt für Foto, Effekt-Canvas und Lichter gemeinsam.
+     Breiter als hoch: links (dunkler Regenhimmel hinter der Uhr) wird zuerst beschnitten */
+  --pos-x: 0.94;
+  --pos-y: 0.5;
+  container-type: size;
+}
+
 .city-photo {
   position: absolute;
   inset: 0;
@@ -18,8 +28,180 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  /* Breiter als hoch: links (dunkler Regenhimmel hinter der Uhr) wird zuerst beschnitten */
-  object-position: 94% 50%;
+  object-position: calc(var(--pos-x) * 100%) calc(var(--pos-y) * 100%);
+}
+
+/* Canvas für Regen, Wasserbewegung und Spritzer (siehe sceneFx.ts) */
+.city-fx {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Bühne mit exakt der Fläche, die das Foto nach object-fit: cover einnimmt.
+   Kinder positionieren sich in Originalkoordinaten (1672 × 941) über --x / --y. */
+.city-stage {
+  --stage-w: max(100cqw, 100cqh * 1.776833);
+  --stage-h: max(100cqh, 100cqw * 0.562799);
+  position: absolute;
+  width: var(--stage-w);
+  height: var(--stage-h);
+  left: calc((100cqw - var(--stage-w)) * var(--pos-x));
+  top: calc((100cqh - var(--stage-h)) * var(--pos-y));
+  container-type: inline-size;
+}
+
+/* Wetterleuchten hinter den Wolken (Steuerung: lightning.ts).
+   color-dodge hellt helle Wolkenpartien stark auf, dunkle Gebäude kaum –
+   so scheint das Licht von hinten durch die Wolkendecke. */
+.fx-lightning {
+  --spot: radial-gradient(ellipse var(--lw) var(--lh) at var(--lx) var(--ly), #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+  --wash: radial-gradient(ellipse 45% 32% at 62% 10%, rgba(0, 0, 0, 0.18), transparent 100%);
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  mask-image: var(--spot), var(--wash);
+  -webkit-mask-image: var(--spot), var(--wash);
+  will-change: opacity;
+}
+/* Container ohne eigene Darstellung – darf keine Opacity/Isolation bekommen */
+.fx-lightning-pair {
+  display: contents;
+  /* Blitzstelle, wird von lightning.ts pro Blitz gesetzt */
+  --lx: 70%;
+  --ly: 12%;
+  --lw: 18%;
+  --lh: 18%;
+}
+/* Hellt die Wolken auf … */
+.fx-lightning--dodge {
+  background: rgb(175, 148, 178);
+  mix-blend-mode: color-dodge;
+}
+/* … und zieht das Licht Richtung Weiß, sonst verstärkt color-dodge das Türkis der Wolken */
+.fx-lightning--white {
+  background: rgba(235, 238, 255, 0.32);
+  mix-blend-mode: screen;
+}
+
+/* DEUTZ-Neonschild: ruhiges Atmen des Scheins, gelegentlich ein kurzer Röhrenaussetzer */
+.fx-neon {
+  position: absolute;
+  left: calc(1500 / 1672 * 100%);
+  top: calc(206 / 941 * 100%);
+  width: calc(86 / 1672 * 100%);
+  height: calc(330 / 941 * 100%);
+  border-radius: 1.2cqi;
+}
+.fx-neon::before,
+.fx-neon::after {
+  content: '';
+  position: absolute;
+  border-radius: inherit;
+}
+.fx-neon::before {
+  inset: -60%  -140%;
+  background: radial-gradient(ellipse 34% 42% at 50% 50%, rgba(255, 150, 40, 0.42), rgba(255, 120, 20, 0.12) 55%, transparent 75%);
+  mix-blend-mode: screen;
+  animation: neon-breathe 5.5s ease-in-out infinite alternate;
+}
+.fx-neon::after {
+  inset: 0;
+  background: rgba(14, 8, 3, 0.78);
+  mix-blend-mode: multiply;
+  opacity: 0;
+  animation: neon-flicker 29s steps(1, end) infinite 6s;
+}
+@keyframes neon-breathe {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes neon-flicker {
+  0%,
+  88% {
+    opacity: 0;
+  }
+  88.4% {
+    opacity: 0.85;
+  }
+  88.8% {
+    opacity: 0;
+  }
+  89.3% {
+    opacity: 0.6;
+  }
+  89.6% {
+    opacity: 0;
+  }
+  90.6% {
+    opacity: 0.9;
+  }
+  91.4% {
+    opacity: 0;
+  }
+}
+
+/* Positionslichter: Flugwarnlichter, Dachbaken, Schwebegleiter */
+.fx-light {
+  position: absolute;
+  left: calc(var(--x) / 1672 * 100%);
+  top: calc(var(--y) / 941 * 100%);
+  width: 0.42cqi;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  translate: -50% -50%;
+  mix-blend-mode: screen;
+  opacity: 0.15;
+  animation: beacon var(--dur) ease-out infinite var(--delay);
+  --glow: 255, 52, 40;
+  background: rgb(var(--glow));
+  box-shadow:
+    0 0 0.5cqi 0.15cqi rgba(var(--glow), 0.85),
+    0 0 1.6cqi 0.5cqi rgba(var(--glow), 0.35);
+}
+.fx-light--cyan {
+  --glow: 90, 215, 255;
+  animation-name: beacon-soft;
+  animation-timing-function: ease-in-out;
+}
+.fx-light--ufo {
+  --glow: 255, 170, 70;
+  width: 1.6cqi;
+  height: 0.4cqi;
+  aspect-ratio: auto;
+  animation-name: beacon-soft;
+  animation-timing-function: ease-in-out;
+}
+.fx-light--ufo-nav {
+  --glow: 235, 245, 255;
+  width: 0.3cqi;
+}
+@keyframes beacon {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  5% {
+    opacity: 1;
+  }
+  16% {
+    opacity: 0.12;
+  }
+}
+@keyframes beacon-soft {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.95;
+  }
 }
 
 /* Schnee in Sicht: Raureif am Rand; bei Schneefall zusätzlich Flocken */
@@ -54,8 +236,8 @@
 
 /* Mittlere Breiten: Stadtfenster über die volle Breite */
 @media (max-width: 1100px) {
-  .city-photo {
-    object-position: 92% 50%;
+  .city-frame {
+    --pos-x: 0.92;
   }
 }
 
@@ -63,19 +245,26 @@
    zu beschneiden, füllt es unten eine fast quadratische Fläche (Dom, Brücke und
    Schild bleiben drin) und läuft nach oben in den dunklen Himmel aus. */
 @media (max-width: 780px) {
-  .city-photo {
+  .city-frame {
     top: auto;
     /* sitzt direkt über der Vorschauleiste, deren Höhe mobil fest ist */
     bottom: 7.5rem;
     height: 92cqi;
-    object-position: 96% 55%;
+    --pos-x: 0.96;
+    --pos-y: 0.55;
     mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 88%, transparent 100%);
     -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 88%, transparent 100%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .city-snow {
+  .city-snow,
+  .fx-neon::before,
+  .fx-neon::after,
+  .fx-light {
     animation: none !important;
+  }
+  .fx-light {
+    opacity: 0.6;
   }
 }
