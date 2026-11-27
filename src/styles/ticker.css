@@ -28,9 +28,11 @@
   margin: auto clamp(0.75rem, 2cqi, 1.75rem) var(--s-2);
   font-family: var(--f-text);
   color: var(--ticker-ink);
-  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
 }
+/* Der Schlagschatten hängt an der Schiene, nicht an .ticker: Sonst müsste der
+   Browser ihn in jedem Frame des laufenden Bands neu berechnen. */
 .ticker::before {
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
   content: '';
   position: absolute;
   z-index: -1;

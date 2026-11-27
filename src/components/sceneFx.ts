@@ -1,11 +1,17 @@
 /**
- * Bewegte Effekte über dem Deutz-Bild, gezeichnet auf ein Canvas:
- * – Regen in zwei Tiefenschichten (Stärke folgt dem echten Wetter)
- * – Wellenbewegung der Lichtspiegelungen auf dem Rhein
- * – Regentropfen-Spritzer auf dem nassen Boden und dem Wasser
+ * Bewegte Effekte über dem Deutz-Bild, gezeichnet auf zwei Canvas:
+ * – Wasser-Canvas (nur der Streifen WATER_BOX, liegt in .city-stage):
+ *   Wellenbewegung der Lichtspiegelungen auf dem Rhein, läuft dauerhaft.
+ * – Regen-Canvas (ganze Bildfläche): Regen in zwei Tiefenschichten und
+ *   Spritzer auf Boden und Wasser. Zeichnet nur, solange es regnet –
+ *   sonst bleibt die Ebene leer und kostet keine Frames.
+ *
+ * Getrennt, weil ein vollflächiges Canvas, das 30-mal pro Sekunde neu
+ * gezeichnet wird, den Browser zwingt, die ganze Szene ständig neu
+ * zusammenzusetzen – auch bei trockenem Wetter.
  *
  * Alle Motivkoordinaten beziehen sich auf das Originalbild (1672 × 941).
- * Das Canvas deckt dieselbe Fläche ab wie das <img> mit object-fit: cover;
+ * Das Regen-Canvas deckt dieselbe Fläche ab wie das <img> mit object-fit: cover;
  * die Bildposition kommt aus den CSS-Variablen --pos-x / --pos-y.
  */
 
@@ -23,11 +29,19 @@ const WATER_POLY: [number, number][] = [
   [400, 705],
   [0, 728],
 ];
+/**
+ * Fläche des Wasser-Canvas in Bildkoordinaten, mit etwas Rand für die
+ * Verschiebung der Streifen. Muss zu .city-water in scene.css passen.
+ */
+export const WATER_BOX = { x: 0, y: 590, w: 1360, h: 142 } as const;
 const waterBottom = (x: number) => 728 - Math.min(x, 1352) * 0.061;
 /** Oberkante des sichtbaren Bodens (hinter dem Geländer). */
 const floorTop = (x: number) => Math.max(702, 872 - x * 0.124);
 
-const FPS = 30;
+/** Regen braucht flüssige Bewegung … */
+const RAIN_FPS = 30;
+/** … die Wasserspiegelung bewegt sich nur um wenige Pixel und wirkt mit 20 fps genauso ruhig. */
+const WATER_FPS = 20;
 const MAX_DROPS = 420;
 
 interface Drop {
@@ -55,7 +69,27 @@ export interface SceneFx {
   stop(): void;
 }
 
-export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageElement, initialRain: number): SceneFx {
+/** Abbildung Bildkoordinaten → Canvas-Pixel eines Canvas. */
+interface Surface {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D | null;
+  W: number;
+  H: number;
+  s: number;
+  ox: number;
+  oy: number;
+}
+
+function surface(canvas: HTMLCanvasElement): Surface {
+  return { canvas, ctx: canvas.getContext('2d'), W: 0, H: 0, s: 1, ox: 0, oy: 0 };
+}
+
+export function startSceneFx(
+  waterCanvas: HTMLCanvasElement,
+  rainCanvas: HTMLCanvasElement,
+  initialImg: HTMLImageElement,
+  initialRain: number,
+): SceneFx {
   let img = initialImg;
   let prevImg: HTMLImageElement | null = null;
   let fadeStart = 0;
@@ -64,43 +98,54 @@ export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageEle
   let targetFlow = 1;
   /** Phase der Wasserbewegung – läuft mit dem Strömungstempo, nicht mit der Uhr. */
   let tw = 0;
-  const ctx = canvas.getContext('2d');
+  const water = surface(waterCanvas);
+  const wet = surface(rainCanvas);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let targetRain = clamp01(initialRain);
   let rain = targetRain;
   let raf = 0;
-  let last = 0;
+  let lastTick = 0;
+  let lastWater = 0;
+  let lastRain = 0;
   let t = 0;
-  let W = 0;
-  let H = 0;
   let dpr = 1;
-  // Abbildung Bildkoordinaten → Canvas-Pixel
-  let s = 1;
-  let ox = 0;
-  let oy = 0;
+  /** Regen-Canvas enthält noch Gezeichnetes und muss beim Aufhören einmal geleert werden. */
+  let wetDirty = false;
 
   const drops: Drop[] = [];
   const splashes: Splash[] = [];
   let splashDebt = 0;
 
+  function size(sf: Surface) {
+    const rect = sf.canvas.getBoundingClientRect();
+    sf.W = Math.max(1, Math.round(rect.width * dpr));
+    sf.H = Math.max(1, Math.round(rect.height * dpr));
+    sf.canvas.width = sf.W;
+    sf.canvas.height = sf.H;
+  }
+
   function measure() {
-    const rect = canvas.getBoundingClientRect();
     dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    W = Math.max(1, Math.round(rect.width * dpr));
-    H = Math.max(1, Math.round(rect.height * dpr));
-    canvas.width = W;
-    canvas.height = H;
-    const cs = getComputedStyle(canvas);
+    // Wasser: Canvas sitzt in .city-stage genau über WATER_BOX
+    size(water);
+    water.s = water.W / WATER_BOX.w;
+    water.ox = -WATER_BOX.x * water.s;
+    water.oy = -WATER_BOX.y * water.s;
+    // Regen: ganze Bildfläche wie das Foto mit object-fit: cover
+    size(wet);
+    const cs = getComputedStyle(wet.canvas);
     const px = parseFloat(cs.getPropertyValue('--pos-x')) || 0.5;
     const py = parseFloat(cs.getPropertyValue('--pos-y')) || 0.5;
-    s = Math.max(W / IMG_W, H / IMG_H);
-    ox = (W - IMG_W * s) * px;
-    oy = (H - IMG_H * s) * py;
+    wet.s = Math.max(wet.W / IMG_W, wet.H / IMG_H);
+    wet.ox = (wet.W - IMG_W * wet.s) * px;
+    wet.oy = (wet.H - IMG_H * wet.s) * py;
+    wetDirty = true;
     drops.length = 0;
     for (let i = 0; i < MAX_DROPS; i++) drops.push(newDrop(true));
   }
 
   function newDrop(anywhere: boolean): Drop {
+    const { W, H } = wet;
     const near = Math.random() < 0.28;
     const len = (near ? 22 + Math.random() * 22 : 9 + Math.random() * 11) * dpr;
     return {
@@ -130,7 +175,6 @@ export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageEle
   }
 
   function drawWater(now: number) {
-    if (!ctx) return;
     const cur = sourceImage(img);
     if (!cur) return;
     const k = prevImg && fadeMs > 0 ? Math.min(1, (now - fadeStart) / fadeMs) : 1;
@@ -145,6 +189,7 @@ export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageEle
   }
 
   function drawWaterFrom(src: HTMLImageElement, alpha: number) {
+    const { ctx, s, ox, oy } = water;
     if (!ctx) return;
     const ss = src.naturalWidth / IMG_W;
     ctx.save();
@@ -168,10 +213,9 @@ export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageEle
     ctx.restore();
   }
 
-  function drawRain(dt: number, level: number, slant: number) {
-    if (!ctx) return;
-    const active = Math.round(level * MAX_DROPS);
-    if (active === 0) return;
+  function drawRain(dt: number, active: number, slant: number) {
+    const { ctx, H } = wet;
+    if (!ctx || active === 0) return;
     for (const near of [false, true]) {
       ctx.beginPath();
       for (let i = 0; i < active; i++) {
@@ -190,6 +234,7 @@ export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageEle
   }
 
   function drawSplashes(dt: number, level: number) {
+    const { ctx, s, ox, oy } = wet;
     if (!ctx) return;
     splashDebt += level * 38 * dt;
     while (splashDebt >= 1) {
@@ -227,40 +272,70 @@ export function startSceneFx(canvas: HTMLCanvasElement, initialImg: HTMLImageEle
 
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
-    if (now - last < 1000 / FPS - 1) return;
-    const dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / FPS;
-    last = now;
-    t += dt;
-    flow += (targetFlow - flow) * Math.min(1, dt * 0.3);
-    tw += dt * flow;
-    rain += (targetRain - rain) * Math.min(1, dt * 0.8);
-    if (!ctx) return;
+    // Zustand läuft mit jedem Browser-Frame weiter, gezeichnet wird je Ebene im eigenen Takt
+    const tick = lastTick ? Math.min((now - lastTick) / 1000, 0.1) : 0;
+    lastTick = now;
+    t += tick;
+    flow += (targetFlow - flow) * Math.min(1, tick * 0.3);
+    tw += tick * flow;
+    rain += (targetRain - rain) * Math.min(1, tick * 0.8);
+    if (rain < 0.002 && targetRain === 0) rain = 0;
+
+    // 2 ms Spielraum, damit bei 60 Hz exakt jeder 3. (Wasser) bzw. 2. Frame (Regen) zeichnet
+    if (water.ctx && now - lastWater >= 1000 / WATER_FPS - 2) {
+      lastWater = now;
+      water.ctx.clearRect(0, 0, water.W, water.H);
+      drawWater(now);
+    }
+
     // Böen: Zwei langsame, gegeneinander verschobene Wellen (≈ 48 s und 2 min)
     // lassen den Regen mal anschwellen, mal nachlassen – und dabei schräger fallen.
     const g = 0.5 + 0.5 * (0.6 * Math.sin(t * 0.13) + 0.4 * Math.sin(t * 0.052 + 1.3));
     const level = Math.min(1, rain * (0.5 + 0.8 * g));
     const slant = 0.04 + 0.07 * g;
-    ctx.clearRect(0, 0, W, H);
-    drawWater(now);
+    const active = Math.round(level * MAX_DROPS);
+    if (!wet.ctx) return;
+    if (active === 0 && splashes.length === 0 && level === 0) {
+      // Trocken: Ebene einmal leeren und danach in Ruhe lassen
+      if (wetDirty) {
+        wet.ctx.clearRect(0, 0, wet.W, wet.H);
+        wetDirty = false;
+      }
+      return;
+    }
+    if (now - lastRain < 1000 / RAIN_FPS - 2) return;
+    const dt = lastRain ? Math.min((now - lastRain) / 1000, 0.1) : 1 / RAIN_FPS;
+    lastRain = now;
+    wet.ctx.clearRect(0, 0, wet.W, wet.H);
+    wetDirty = true;
     drawSplashes(dt, level);
-    drawRain(dt, level, slant);
+    drawRain(dt, active, slant);
+  }
+
+  function clearAll() {
+    water.ctx?.clearRect(0, 0, water.W, water.H);
+    wet.ctx?.clearRect(0, 0, wet.W, wet.H);
+    wetDirty = false;
   }
 
   function run() {
     cancelAnimationFrame(raf);
     raf = 0;
     if (reduced.matches || document.hidden) {
-      ctx?.clearRect(0, 0, W, H);
+      clearAll();
       return;
     }
-    last = 0;
+    lastTick = 0;
+    lastWater = 0;
+    lastRain = 0;
     raf = requestAnimationFrame(frame);
   }
 
   const ro = new ResizeObserver(() => {
     measure();
   });
-  ro.observe(canvas);
+  ro.observe(waterCanvas);
+  ro.observe(rainCanvas);
   measure();
   document.addEventListener('visibilitychange', run);
   reduced.addEventListener('change', run);

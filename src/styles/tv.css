@@ -23,7 +23,18 @@
   aspect-ratio: 1374 / 1145;
   isolation: isolate;
   container-type: inline-size;
+}
+/* Schlagschatten des Gehäuses als eigene, statische Ebene unter dem Bildschirm.
+   Läge der Filter auf .tv-set, müsste der Browser ihn mit jedem Videoframe neu
+   berechnen. Sichtbar ist ohnehin nur der Schatten der Gehäusesilhouette. */
+.tv-set::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: url('../assets/design/orbit-tv-shell.webp') center / 100% 100% no-repeat;
   filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.5));
+  pointer-events: none;
 }
 .tv-case {
   position: absolute;

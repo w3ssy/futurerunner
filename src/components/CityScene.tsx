@@ -121,16 +121,18 @@ export function CityScene({ time, weather = 'bewoelkt', snow = 'none', rain = 0.
   const lightningRef = useRef<Lightning | null>(null);
   const lightningLevel = useRef(effLightning);
   lightningLevel.current = effLightning;
+  const waterRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<SceneFx | null>(null);
   const rainRef = useRef(effRain);
   rainRef.current = effRain;
 
   useEffect(() => {
+    const water = waterRef.current;
     const canvas = canvasRef.current;
     const img = imgA.current;
-    if (!canvas || !img) return;
-    const fx = startSceneFx(canvas, img, rainRef.current);
+    if (!water || !canvas || !img) return;
+    const fx = startSceneFx(water, canvas, img, rainRef.current);
     fxRef.current = fx;
     return () => {
       fx.stop();
@@ -246,7 +248,10 @@ export function CityScene({ time, weather = 'bewoelkt', snow = 'none', rain = 0.
               />
             ))}
           </div>
+          {/* Wasserbewegung: nur der Rheinstreifen, über Neon und Lichtern wie zuvor */}
+          <canvas ref={waterRef} className="city-water" />
         </div>
+        {/* Regen und Spritzer: ganze Fläche, zeichnet nur bei Regen */}
         <canvas ref={canvasRef} className="city-fx" />
       </div>
       <div className="city-snow" />
