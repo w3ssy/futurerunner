@@ -3,3 +3,5 @@ dist
 .env
 *.log
 design/.cache/
+# Quellbilder der 3D-Ebenen (groß, nicht im Repo) – nur die Konfiguration wird versioniert
+design/assets/hintergruende2/*.png

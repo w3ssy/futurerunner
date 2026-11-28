@@ -9,6 +9,8 @@ export interface SceneGeo {
   pack: ScenePack;
   proj: Projection;
   disp: Float32Array;
+  /** Disparität einer bestimmten Ebene an einem Bildpunkt (auch wo sie verdeckt ist). */
+  layerDisp?: (layer: number, x: number, y: number) => number;
 }
 
 /** Mischmodus „screen“ wie in CSS: 1 − (1 − Ziel)(1 − Quelle). Quelle vormultipliziert. */

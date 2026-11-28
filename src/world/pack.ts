@@ -79,7 +79,8 @@ export interface ScenePack {
   geo?: { lat: number; lon: number; altM: number; heading: number; horizonY: number; skyBand?: [number, number] };
   /** Anlässe: Lichterketten (Punkte, Durchhang px, Abstand der Birnchen px) und Feuerwerksbereich. */
   events?: {
-    garlands?: { points: [number, number][]; sag: number; spacing: number }[];
+    /** layer: Ebene, an der die Kette hängt (bewegt sich mit ihr); sonst Tiefe unter der Aufhängung. */
+    garlands?: { points: [number, number][]; sag: number; spacing: number; layer?: number }[];
     fireworks?: { x0: number; x1: number; y0: number; y1: number; launchY: number };
   };
   /** Zufälliger Ort für einen Regenspritzer (Bildkoordinaten, Größe in px). */

@@ -64,10 +64,11 @@ def load_rgb(name):
 
 TILE, STEP, UP = 420, 340, 1008
 # Wie weit die weiche Kante einer Ebene über ihre harte Maske hinausreichen darf (px)
-MATTE_REACH = {'ueberhang': 160, 'deutz': 40}
+MATTE_REACH = {'ueberhang': 10, 'deutz': 40}
 # Nur so tief innerhalb der harten Maske gilt eine Ebene als voll deckend; dazwischen rechnet die
 # Matte (z. B. der gemalte Dunstschleier unter dem Überhang wird zum weichen Schatten)
-MATTE_CORE = {'ueberhang': 30}
+MATTE_CORE = {'ueberhang': 3}
+MATTE_REACH['raumschiff'] = 4
 
 
 def tile_origins(n, size):
@@ -146,7 +147,7 @@ def push_pull(vals, known):
     return out
 
 
-def clean(m, diff, open_r=1, min_area=80):
+def clean(m, diff, open_r=1, min_area=80, depth=None):
     if open_r > 0:  # iterations=0 hieße in scipy: wiederholen, bis nichts mehr übrig ist
         m = nd.binary_opening(m, iterations=open_r)
     lab, n = nd.label(m)
@@ -161,7 +162,12 @@ def clean(m, diff, open_r=1, min_area=80):
     lab, n = nd.label(holes)
     if n:
         mean = nd.mean(diff, lab, range(1, n + 1))
-        m = m | np.isin(lab, np.nonzero(mean > 35)[0] + 1)
+        ok = mean > 35
+        if depth is not None and m.any():
+            # Himmel zwischen Pfeilern/Bögen ist kein Loch der Ebene
+            dmean = nd.mean(depth, lab, range(1, n + 1))
+            ok &= dmean > float(np.median(depth[m])) * 0.5
+        m = m | np.isin(lab, np.nonzero(ok)[0] + 1)
     # Bildränder: Morphologie behandelt den Rand als leer – Ebenen, die bis an den Rand reichen, sollen ihn berühren
     for sl_in, sl_out in (((slice(None), 3), (slice(None), slice(0, 3))), ((slice(None), -4), (slice(None), slice(-3, None))),
                           ((3, slice(None)), (slice(0, 3), slice(None))), ((-4, slice(None)), (slice(-3, None), slice(None)))):
@@ -221,15 +227,14 @@ def main():
         diff = nd.uniform_filter(np.abs(P[k] - P[k - 1]).max(axis=2), 3)
         nearer = D[k] > local_align(D[k - 1], D[k], diff < 8) * 1.08 + 0.01
         # Tiefe entscheidet; die Farbschwelle filtert nur Rauschen (dunkle Pfosten vor dunklem Wasser!)
-        m = clean((diff > 4) & nearer, diff)
+        m = clean((diff > 4) & nearer, diff, depth=D[k])
         # Ausreißer, die viel näher liegen als die Ebene (z. B. Spiegelungen im Wasser vor der Brücke)
         if m.any():
             med = float(np.median(D[k][m]))
             m &= D[k] < med * 2.5 + 0.02
-            m = clean(m, diff, 0)
+            m = clean(m, diff, 0, depth=D[k])
         masks.append(m)
-    ufo = np.asarray(Image.open(os.path.join(SRC, 'raumschiff.png')).convert('RGBA'))[..., 3] > 128
-    ufo = nd.binary_dilation(ufo, iterations=1)
+    ufo = np.asarray(Image.open(os.path.join(SRC, 'raumschiff.png')).convert('RGBA'))[..., 3] > 200
     masks[5] = masks[5] & ~ufo
     masks.append(ufo)
     # Grenzen je Ebene aus <ordner>/scene3d.json, z. B. {"limits": {"bruecke": {"maxY": 650}}}
@@ -239,6 +244,38 @@ def main():
         l = LAYERS.index(name)
         rows = np.arange(h)[:, None]
         masks[l] &= (rows <= lim.get('maxY', h)) & (rows >= lim.get('minY', 0))
+        if 'maxCurve' in lim:
+            # Unterkante als Linienzug: darunter gehört nichts mehr zur Ebene (z. B. gemalter Dunst)
+            cx, cy = zip(*lim['maxCurve'])
+            masks[l] &= rows <= np.interp(np.arange(w), cx, cy)[None, :]
+    # Wo eine Plate Himmel zeigt (Tiefe ≈ 0) und keine nähere Ebene davor liegt, ist Himmel –
+    # auch wenn die (neu gemalte) Plate ohne Brücke dort ein Gebäude hat
+    sky_eps = 0.004
+    for j in range(2, 6):
+        nearer_layers = np.zeros((h, w), bool)
+        for l in range(2, len(LAYERS)):
+            if PLATE_OF[l] <= j:
+                nearer_layers |= masks[l]
+        seen_sky = (D[j] < sky_eps) & ~nd.binary_dilation(nearer_layers, iterations=2)
+        masks[1] &= ~nd.binary_opening(seen_sky, iterations=1)
+        for l in range(2, len(LAYERS)):
+            if PLATE_OF[l] <= j and l != 6:
+                masks[l] &= ~nd.binary_opening((D[j] < sky_eps), iterations=1) | nd.binary_erosion(masks[l], iterations=3)
+    # Himmel im Master, den die (neu gemalte) Plate ohne Brücke als Gebäude zeigt: Farbe wie der
+    # umgebende Himmel derselben Höhe und ohne Struktur (Fenster, Kanten) → Himmel
+    sure_sky = D[5] < 0.003
+    sky_ref = push_pull(np.where(sure_sky[..., None], P[5], 0).astype(np.float32), sure_sky)
+    lum = P[5].mean(axis=2)
+    texture = np.sqrt(np.maximum(nd.uniform_filter(lum ** 2, 5) - nd.uniform_filter(lum, 5) ** 2, 0))
+    near_layers = np.zeros((h, w), bool)
+    for l in range(3, len(LAYERS)):
+        near_layers |= masks[l]
+    # helle Himmelsstreifen zwischen dunklen Pfeilern haben viel „Struktur“ – dort reicht die Farbe
+    sky_like = (np.abs(P[5] - sky_ref).max(axis=2) < 20) & ((texture < 5) | (lum > 70)) & (D[5] < 0.12) & ~near_layers
+    sky_like = nd.binary_opening(sky_like, iterations=1)
+    masks[1] &= ~sky_like
+    masks[2] &= ~sky_like
+    print(f'  Himmel nachträglich erkannt: {sky_like.mean() * 100:.1f} %')
     for i, m in enumerate(masks):
         print(f'  Ebene {i} {LAYERS[i]:10s} {m.mean() * 100:5.1f} %')
 
@@ -259,14 +296,14 @@ def main():
     for l in range(len(LAYERS)):
         cores.append(masks[l])
         binary = np.clip(nd.gaussian_filter(masks[l].astype(np.float32), 0.6) * 1.15, 0, 1)
-        if l == 6:
-            soft.append(np.maximum(ufo_rgba, binary * (ufo_rgba > 0.02)))
-            continue
         if l < 2:
             soft.append(binary)
             continue
         k = PLATE_OF[l]
         Pk, B = P[k], P[k - 1]
+        if l == 6:
+            # Raumschiff fehlt bereits in der Plate ohne Überhang – deren Himmel ist sein Hintergrund
+            Pk, B = P[5], P[4]
         diff = np.abs(Pk - B).max(axis=2)
         core = nd.binary_erosion(masks[l], iterations=MATTE_CORE.get(LAYERS[l], 2))
         cores[l] = core
@@ -326,10 +363,11 @@ def main():
                     todo &= ~take
                 # weiche Kante (Matte): Vordergrundfarbe aus Plate mit/ohne Objekt zurückrechnen
                 k = PLATE_OF[l]
-                if l >= 2 and l != 6:
+                if l >= 2:
                     edge = (soft[l] > 0.08) & (soft[l] < 0.97) & ~cores[l] & (front[k] != l) | ((soft[l] > 0.08) & (soft[l] < 0.97) & ~cores[l] & masks[l])
                     a3 = np.maximum(soft[l], 0.08)[..., None]
-                    col[edge] = np.clip(VP[k - 1] + (VP[k] - VP[k - 1]) / a3, 0, 255)[edge]
+                    fg, bg = (VP[5], VP[4]) if l == 6 else (VP[k], VP[k - 1])
+                    col[edge] = np.clip(bg + (fg - bg) / a3, 0, 255)[edge]
                     todo &= ~edge
                     region |= edge
                 # Rest (Saum außerhalb der Maske): von innen fortsetzen
@@ -372,7 +410,14 @@ def main():
         return pts
     rail_zone = masks[4] & (np.arange(h)[:, None] > 600)
     manifest['railTop'] = curve(rail_zone, True, 0, w, 12)
-    manifest['overhangRim'] = curve(masks[5], False, 0, w, 12)
+    rim = curve(soft[5] > 0.95, False, 0, w, 12)
+    # Sprünge (Lücken in der Maske) entfernen: nur glatte Folge behalten
+    smooth_rim = []
+    for x, y in rim:
+        if smooth_rim and abs(y - smooth_rim[-1][1]) > 25:
+            break
+        smooth_rim.append([x, y])
+    manifest['overhangRim'] = smooth_rim
     print(f'  {len(lights)} Lichter, Geländer {len(manifest["railTop"])} Punkte, Überhang {len(manifest["overhangRim"])} Punkte')
 
     json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)

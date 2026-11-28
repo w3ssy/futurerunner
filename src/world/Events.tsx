@@ -52,7 +52,7 @@ export function Garlands({ geo, level, glow, pxScale }: { geo: SceneGeo; level: 
     const pos: number[] = [];
     const info: number[] = [];
     const tmp = new Float32Array(3);
-    for (const { points, sag, spacing } of lines) {
+    for (const { points, sag, spacing, layer } of lines) {
       for (let s = 0; s < points.length - 1; s++) {
         const [x0, y0] = points[s];
         const [x1, y1] = points[s + 1];
@@ -66,7 +66,8 @@ export function Garlands({ geo, level, glow, pxScale }: { geo: SceneGeo; level: 
           // die des Hintergrunds unter dem Durchhang – sonst bliebe die Kette stehen
           const ax = x0 + (x1 - x0) * t, ay = y0 + (y1 - y0) * t;
           let d = 0;
-          for (let dy = -24; dy <= 4; dy += 2) d = Math.max(d, dispAt(geo, ax, ay + dy, 3));
+          if (layer !== undefined && geo.layerDisp) d = geo.layerDisp(layer, ax, ay);
+          else for (let dy = -24; dy <= 4; dy += 2) d = Math.max(d, dispAt(geo, ax, ay + dy, 3));
           toScene(geo, x, y, zOf(geo, d) * 0.985, tmp, 0);
           pos.push(tmp[0], tmp[1], tmp[2]);
           info.push(Math.random(), Math.random());
@@ -103,6 +104,8 @@ export function Garlands({ geo, level, glow, pxScale }: { geo: SceneGeo; level: 
           }`,
       }),
     );
+    // Ketten hängen an der vordersten Kante – nichts liegt davor, Tiefentest würde sie nur anschneiden
+    mat.depthTest = false;
     const p = new THREE.Points(bg, mat);
     p.frustumCulled = false;
     p.renderOrder = 19;

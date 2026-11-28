@@ -68,9 +68,14 @@ export const deutz: ScenePack = {
   events: {
     garlands: [
       // auf dem Handlauf des Geländers
-      { points: manifest.railTop.filter((_, i) => i % 3 === 0).map(([x, y]) => [x, y + 2]), sag: 9, spacing: 11 },
-      // unter der Kante des Überhangs
-      { points: manifest.overhangRim.filter((p, i) => i % 3 === 0 && p[1] < 560).map(([x, y]) => [x, y - 2]), sag: 14, spacing: 12 },
+      { points: manifest.railTop.filter((_, i) => i % 3 === 0).map(([x, y]) => [x, y + 2]), sag: 9, spacing: 11, layer: 4 },
+      // an der festen Unterkante des Überhangs (im Bild gemessen; darunter liegt nur gemalter Dunst)
+      {
+        points: [[0, 297], [150, 291], [300, 284], [400, 275], [500, 262], [600, 251], [700, 239], [800, 223], [860, 213], [920, 197]],
+        sag: 10,
+        spacing: 12,
+        layer: 5,
+      },
     ],
     fireworks: { x0: 980, x1: 1470, y0: 40, y1: 250, launchY: 610 },
   },

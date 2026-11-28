@@ -206,10 +206,12 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
       };
       const hw = depthImgs[0].naturalWidth, hh = depthImgs[0].naturalHeight;
       const surface = new Float32Array(w * h);
+      const layerData: Uint8ClampedArray[] = [];
       layers.forEach((_, l) => {
+        const dp = read(depthImgs[l], hw, hh);
+        layerData[l] = dp;
         if (l === 0) return;
         const al = read(alphaImgs[l], w, h);
-        const dp = read(depthImgs[l], hw, hh);
         for (let y = 0; y < h; y++) {
           const dy = Math.min(hh - 1, (y * hh) / h) | 0;
           for (let x = 0; x < w; x++) {
@@ -223,7 +225,15 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
       const alpha = alphaImgs.map((i) => dataTexture(i, false));
       const depth = depthImgs.map((i) => dataTexture(i, true));
       [...alpha, ...depth].forEach((t) => gl.initTexture(t));
-      setAssets({ geo: { pack, proj, disp: surface }, alpha, depth });
+      const layerDisp = (l: number, x: number, y: number) => {
+        const dp = layerData[l];
+        if (!dp) return 0;
+        const xi = Math.min(hw - 1, Math.max(0, Math.round((x * hw) / w)));
+        const yi = Math.min(hh - 1, Math.max(0, Math.round((y * hh) / h)));
+        const j = (yi * hw + xi) * 4;
+        return (dp[j] * 256 + dp[j + 1]) / 65535;
+      };
+      setAssets({ geo: { pack, proj, disp: surface, layerDisp }, alpha, depth });
     });
     return () => {
       cancelled = true;
