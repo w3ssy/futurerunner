@@ -18,6 +18,8 @@ import {
 import { Lights, Rain, Snow, Splashes, type SceneGeo } from './Effects';
 import type { FillResult, LayersResult } from './layers.worker';
 import type { ScenePack } from './pack';
+import { Flights, demoFlights, type FlightsInput } from './Flights';
+import type { FlightsPayload } from '../../shared/types';
 import { deutz } from './packs/deutz';
 
 /**
@@ -38,6 +40,8 @@ export interface CityWorldProps {
   lightning: LightningLevel;
   flow: number;
   rhineLevelCm: number | null;
+  /** Echte Flugzeuge über Köln (optional). */
+  flights?: FlightsPayload | null;
   /** Wird aufgerufen, wenn der Rechner die Welt nicht flüssig schafft. */
   onPoorPerformance?: () => void;
 }
@@ -105,6 +109,8 @@ export default function CityWorld(props: CityWorldProps) {
     flow: props.flow,
     introSteps: intro?.length ?? 0,
     preload: intro ?? [],
+    weather: sceneWeather,
+    flights: props.flights ?? null,
   };
 
   return (
@@ -141,6 +147,8 @@ interface Fx {
   flow: number;
   introSteps: number;
   preload: string[];
+  weather: SceneWeather;
+  flights: FlightsPayload | null;
 }
 
 interface SceneTex {
@@ -157,6 +165,16 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
   const pxScale = useMemo(() => ({ value: 1 }), []);
   const lightOpacity = useMemo(() => ({ value: 1 }), []);
   const rainLevel = useMemo(() => ({ value: 0 }), []);
+  const nightLevel = useMemo(() => ({ value: 1 }), []);
+  const contrailLevel = useMemo(() => ({ value: 0 }), []);
+  const flightsInput = useMemo<{ value: FlightsInput | null }>(() => ({ value: null }), []);
+
+  // Flugdaten: echte vom Server, in der Entwicklung mit ?flights=demo ausgedachte
+  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('flights') === 'demo';
+  useEffect(() => {
+    if (demo) return;
+    flightsInput.value = fx.flights ? { flights: fx.flights.flights, receivedAt: Date.now() } : null;
+  }, [fx.flights, demo, flightsInput]);
   const snowLevel = useMemo(() => ({ value: 0 }), []);
 
   // ── Laden ─────────────────────────────────────────────────────────────────
@@ -454,6 +472,15 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     rainLevel.value += (cur.rain - rainLevel.value) * Math.min(1, dt * 0.8);
     if (rainLevel.value < 0.002 && cur.rain === 0) rainLevel.value = 0;
     snowLevel.value += (cur.snow - snowLevel.value) * Math.min(1, dt * 0.5);
+
+    // Tag/Nacht für Flugzeuge, Kondensstreifen nur bei klarem Himmel und Tageslicht
+    const nightTarget = cur.sceneTime === 'nacht' ? 1 : cur.sceneTime === 'tag' ? 0 : 0.6;
+    nightLevel.value += (nightTarget - nightLevel.value) * Math.min(1, dt / 1.5);
+    const trailTarget = cur.weather === 'klar' && cur.sceneTime !== 'nacht' ? 1 : 0;
+    contrailLevel.value += (trailTarget - contrailLevel.value) * Math.min(1, dt / 2);
+    if (demo && assetsRef.current && (!flightsInput.value || Date.now() - flightsInput.value.receivedAt > 240_000)) {
+      flightsInput.value = { flights: demoFlights(assetsRef.current.geo), receivedAt: Date.now() };
+    }
   });
 
   // Intro-Stationen vorladen, damit die Blenden pünktlich kommen
@@ -473,6 +500,7 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
       <Rain geo={assets.geo} level={rainLevel} />
       <Splashes geo={assets.geo} level={rainLevel} pxScale={pxScale} />
       <Snow geo={assets.geo} level={snowLevel} pxScale={pxScale} />
+      <Flights geo={assets.geo} input={flightsInput} pxScale={pxScale} night={nightLevel} contrails={contrailLevel} />
     </>
   );
 }

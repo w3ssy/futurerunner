@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from
 import { CityScene, type SnowState } from './CityScene';
 import type { LightningLevel } from './lightning';
 import type { SceneTime, SceneWeather } from '../scene';
+import type { FlightsPayload } from '../../shared/types';
 
 /**
  * Hintergrund des Dashboards: echte 3D-Welt (src/world/), wenn der Rechner sie schafft,
@@ -21,6 +22,7 @@ interface Props {
   lightning: LightningLevel;
   flow: number;
   rhineLevelCm: number | null;
+  flights: FlightsPayload | null;
 }
 
 /** Hat die Welt hier schon einmal geruckelt, bleibt es eine Woche bei 2D. */

@@ -40,6 +40,18 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
+  flights: {
+    enabled: boolean;
+    baseUrl: string;
+    tokenUrl: string;
+    clientId: string | null;
+    clientSecret: string | null;
+    /** Ausschnitt [Süd, West, Nord, Ost]. */
+    bbox: [number, number, number, number];
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  };
   ticker: {
     feedUrl: string;
     cacheTtlMs: number;
@@ -164,6 +176,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       retryAfterFailureMs: num(env.RHINE_RETRY_SECONDS, 300, problems, 'RHINE_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.RHINE_TIMEOUT_SECONDS, 10, problems, 'RHINE_TIMEOUT_SECONDS', 1) * 1000,
     },
+    flights: {
+      enabled: bool(env.FLIGHTS_ENABLED, true),
+      baseUrl: (env.OPENSKY_API_URL?.trim() || 'https://opensky-network.org/api').replace(/\/+$/, ''),
+      tokenUrl:
+        env.OPENSKY_TOKEN_URL?.trim() || 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token',
+      clientId: env.OPENSKY_CLIENT_ID?.trim() || null,
+      clientSecret: env.OPENSKY_CLIENT_SECRET?.trim() || null,
+      // Köln/Bonn mit Anflügen auf CGN – klein genug für 1 Credit je Abruf
+      bbox: [50.78, 6.7, 51.1, 7.3],
+      // Ohne Konto 400 Credits am Tag → höchstens alle 216 s; mit Konto 4000 → alle 30 s
+      cacheTtlMs:
+        num(
+          env.FLIGHTS_CACHE_SECONDS,
+          env.OPENSKY_CLIENT_ID?.trim() ? 30 : 240,
+          problems,
+          'FLIGHTS_CACHE_SECONDS',
+          env.OPENSKY_CLIENT_ID?.trim() ? 25 : 220,
+        ) * 1000,
+      retryAfterFailureMs: num(env.FLIGHTS_RETRY_SECONDS, 300, problems, 'FLIGHTS_RETRY_SECONDS', 60) * 1000,
+      timeoutMs: num(env.FLIGHTS_TIMEOUT_SECONDS, 10, problems, 'FLIGHTS_TIMEOUT_SECONDS', 1) * 1000,
+    },
     ticker: {
       feedUrl: env.TICKER_FEED_URL?.trim() || 'https://feed.ksta.de/feed/rss/koeln/index.rss',
       // Der Feed ist ca. 0,5 MB groß – nicht öfter als alle 2 Minuten holen
@@ -207,6 +240,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     problems.push(`TICKER_FEED_URL ist keine gültige URL ("${config.ticker.feedUrl}")`);
   }
   if (config.ticker.limit > 50) problems.push('TICKER_ITEMS darf höchstens 50 sein');
+
+  if (!config.flights.clientId !== !config.flights.clientSecret) {
+    problems.push('OPENSKY_CLIENT_ID und OPENSKY_CLIENT_SECRET nur gemeinsam setzen');
+  }
 
   if (problems.length) throw new ConfigError(problems);
   return config;

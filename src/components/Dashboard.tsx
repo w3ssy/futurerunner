@@ -31,6 +31,8 @@ const RHINE_INTERVAL = 15 * 60_000;
 /** Mittlerer Abfluss des Rheins in Köln (m³/s) – entspricht normalem Strömungstempo im Bild. */
 const RHINE_MEAN_Q = 2100;
 const SOCIAL_INTERVAL = 15 * 60_000;
+/** Flugzeuge für die 3D-Szene; der Server holt nur im eigenen Takt (ohne Konto alle 4 min). */
+const FLIGHTS_INTERVAL = 60_000;
 
 export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLoggedOut }: Props) {
   const now = useNow(1000);
@@ -40,6 +42,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const rhine = usePolling(api.rhine, RHINE_INTERVAL, onExpired);
   const tv = usePolling(api.tv, TV_INTERVAL, onExpired);
   const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
+  const flights = usePolling(api.flights, FLIGHTS_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -111,6 +114,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
               lightning={lightning}
               flow={flow}
               rhineLevelCm={rhine.data?.levelCm ?? null}
+              flights={flights.data}
             />
             <div className="viewport-veil" />
           </div>

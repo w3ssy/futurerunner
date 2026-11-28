@@ -1,4 +1,4 @@
-import type { ApiError, NewsPayload, RhinePayload, SessionInfo, SocialPayload, TickerPayload, TvPayload, WeatherPayload } from '../shared/types';
+import type { ApiError, FlightsPayload, NewsPayload, RhinePayload, SessionInfo, SocialPayload, TickerPayload, TvPayload, WeatherPayload } from '../shared/types';
 
 /** Sitzung fehlt oder ist abgelaufen. */
 export class UnauthorizedError extends Error {}
@@ -42,5 +42,6 @@ export const api = {
   news: () => call<NewsPayload>('/api/news'),
   ticker: () => call<TickerPayload>('/api/ticker'),
   rhine: () => call<RhinePayload>('/api/rhine'),
+  flights: () => call<FlightsPayload>('/api/flights'),
   tv: () => call<TvPayload>('/api/tv'),
 };

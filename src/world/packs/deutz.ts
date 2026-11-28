@@ -17,6 +17,8 @@ export const deutz: ScenePack = {
   lights: LIGHTS,
   neon: { rect: [1500, 206, 86, 330], glow: [1543, 371, 111.1, 304.9] },
   lightning: SPOTS,
+  // Rheinboulevard Deutz, Blick über den Rhein auf den Dom (Dom liegt bei x ≈ 955)
+  geo: { lat: 50.9372, lon: 6.9706, altM: 10, heading: 293, horizonY: 520, skyBand: [4.5, 15] },
   splash() {
     // wie sceneFx.ts: gut ein Drittel auf dem Wasser, der Rest auf der Promenade
     const x = Math.random() * IMG_W;

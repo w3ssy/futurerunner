@@ -171,6 +171,36 @@ export interface RhinePayload {
   staleReason: string | null;
 }
 
+// ── Flugverkehr über Köln ────────────────────────────────────────────────
+
+export interface Flight {
+  /** ICAO-24-Bit-Adresse (hex). */
+  id: string;
+  callsign: string | null;
+  lat: number;
+  lon: number;
+  /** Höhe in m (geometrisch, sonst barometrisch). */
+  altM: number;
+  /** Geschwindigkeit über Grund in m/s. */
+  speedMs: number;
+  /** Kurs in Grad (0 = Nord, im Uhrzeigersinn). */
+  trackDeg: number;
+  /** Steig-/Sinkrate in m/s. */
+  verticalMs: number;
+  /** Zeitpunkt der Position. */
+  at: string;
+}
+
+export interface FlightsPayload {
+  source: string;
+  flights: Flight[];
+  /** So oft holt der Server neue Positionen (dazwischen weiterrechnen). */
+  pollSeconds: number;
+  fetchedAt: string;
+  stale: boolean;
+  staleReason: string | null;
+}
+
 // ── Köln-Ticker ──────────────────────────────────────────────────────────
 
 export interface TickerItem {

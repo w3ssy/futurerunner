@@ -47,6 +47,15 @@ export interface ScenePack {
   neon?: { rect: [number, number, number, number]; glow: [number, number, number, number] };
   /** Wetterleuchten: hellere Wolkenpartien in Prozent von Breite/Höhe. */
   lightning?: { x: number; y: number; w: number; h: number }[];
+  /**
+   * Wo die Bildkamera in der echten Welt steht – damit echte Flugzeuge an der richtigen
+   * Stelle am Himmel erscheinen. heading: Blickrichtung der Bildmitte (Grad, 0 = Nord),
+   * horizonY: Augenhöhe im Bild (px), altM: Höhe der Kamera über Grund.
+   * skyBand: sichtbares Himmelsband über der Skyline in Grad über dem Horizont. Echte
+   * Höhenwinkel (0–90°) werden weich in dieses Band abgebildet – echt stünden Jets in
+   * Reiseflughöhe meist oberhalb des Bildausschnitts.
+   */
+  geo?: { lat: number; lon: number; altM: number; heading: number; horizonY: number; skyBand?: [number, number] };
   /** Zufälliger Ort für einen Regenspritzer (Bildkoordinaten, Größe in px). */
   splash?: () => { x: number; y: number; size: number };
 }
