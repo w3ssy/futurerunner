@@ -204,9 +204,7 @@ function shaders(p: Projection) {
 
     /** Anteil des Pixels, der genau dieser Ebene gehört (volle Auflösung, geglättet). */
     float ownership(vec2 uv) {
-      float here = uLayer < 0.5 ? 1.0 : texture(uMask, vec3(uv, uLayer)).r;
-      float nearer = uLayer + 1.0 < uCount ? texture(uMask, vec3(uv, uLayer + 1.0)).r : 0.0;
-      return clamp(here - nearer, 0.0, 1.0);
+      return texture(uMask, vec3(uv, uLayer)).g;
     }
 
     vec3 sceneColor(vec2 uv) {
@@ -269,9 +267,8 @@ function shaders(p: Projection) {
     void main() {
       vec2 uv = clamp(vUv, 0.0, 1.0);
       // R: Sichtbarkeit der Ebene (pixelgenaue Kante), G: muss überhaupt gezeichnet werden
-      vec2 mk = texture(uMask, vec3(uv, uLayer)).rg;
-      if (mk.g < 0.01) discard;
-      float m = uLayer < 0.5 ? 1.0 : mk.r;
+      // R: wird hier gezeichnet (pixelgenaue Kante, verborgene Flächen ausgespart)
+      float m = texture(uMask, vec3(uv, uLayer)).r;
       if (m < 0.01) discard;
       // Sicherheitsnetz: falls eine Ebene doch einen Tiefensprung enthält, keine gedehnten Dreiecke
       // (nicht in der hintersten Ebene – dahinter gäbe es nichts)

@@ -19,6 +19,8 @@ import { Lights, Rain, Snow, Splashes, type SceneGeo } from './Effects';
 import type { FillResult, LayersResult } from './layers.worker';
 import type { ScenePack } from './pack';
 import { Flights, demoFlights, type FlightsInput } from './Flights';
+import { Confetti, Fireworks, Garlands } from './Events';
+import { eventAt, type EventState } from './calendar';
 import type { FlightsPayload } from '../../shared/types';
 import { deutz } from './packs/deutz';
 
@@ -85,6 +87,12 @@ export default function CityWorld(props: CityWorldProps) {
     introPlayed || forced || reducedMotion() ? null : introSteps(liveTime, liveWeather).filter((k) => SCENES[k]),
   );
   const [ready, setReady] = useState(false);
+  // Anlass (Weihnachtsmarkt, Silvester, Karneval, Kölner Lichter) – jede halbe Minute neu bestimmen
+  const [cityEvent, setCityEvent] = useState<EventState>(() => eventAt(Date.now()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setCityEvent(eventAt(Date.now())), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [introIndex, setIntroIndex] = useState(0);
   const introRunning = intro !== null && introIndex <= intro.length;
   const target = intro && introIndex < intro.length && ready ? intro[introIndex] : liveKey;
@@ -111,6 +119,7 @@ export default function CityWorld(props: CityWorldProps) {
     preload: intro ?? [],
     weather: sceneWeather,
     flights: props.flights ?? null,
+    event: cityEvent,
   };
 
   return (
@@ -149,6 +158,7 @@ interface Fx {
   preload: string[];
   weather: SceneWeather;
   flights: FlightsPayload | null;
+  event: EventState;
 }
 
 interface SceneTex {
@@ -167,6 +177,9 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
   const rainLevel = useMemo(() => ({ value: 0 }), []);
   const nightLevel = useMemo(() => ({ value: 1 }), []);
   const contrailLevel = useMemo(() => ({ value: 0 }), []);
+  const garlandLevel = useMemo(() => ({ value: 0 }), []);
+  const confettiLevel = useMemo(() => ({ value: 0 }), []);
+  const fireworksRate = useMemo(() => ({ value: 0 }), []);
   const flightsInput = useMemo<{ value: FlightsInput | null }>(() => ({ value: null }), []);
 
   // Flugdaten: echte vom Server, in der Entwicklung mit ?flights=demo ausgedachte
@@ -314,6 +327,13 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     };
   }, [fx.lightning, uniforms, pack]);
 
+  /** Feuerwerk erhellt kurz die Wolken (weiches Wetterleuchten an der Explosionsstelle). */
+  const fireworkFlash = (x: number, y: number) => {
+    if (!uniforms || flash.current.start >= 0) return;
+    uniforms.uFlashSpot.value.set(x, y, 16, 16);
+    flash.current = { start: performance.now(), dur: 900, shape: FLASH.length - 1 };
+  };
+
   // ── Takt und Leistungswächter ─────────────────────────────────────────────
   useEffect(() => {
     let timer = 0;
@@ -366,7 +386,7 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     const cs = frameEl.current ? getComputedStyle(frameEl.current) : null;
     const posX = parseFloat(cs?.getPropertyValue('--pos-x') || '0.94');
     const posY = parseFloat(cs?.getPropertyValue('--pos-y') || '0.5');
-    const scale = Math.max(w / pack.width, h / pack.height);
+    const scale = Math.max(w / pack.width, h / pack.height) * (pack.camera.overscan ?? 1);
     const fullW = pack.width * scale;
     const fullH = pack.height * scale;
     cam.fov = pack.camera.vfov;
@@ -478,6 +498,11 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     nightLevel.value += (nightTarget - nightLevel.value) * Math.min(1, dt / 1.5);
     const trailTarget = cur.weather === 'klar' && cur.sceneTime !== 'nacht' ? 1 : 0;
     contrailLevel.value += (trailTarget - contrailLevel.value) * Math.min(1, dt / 2);
+    // Anlässe
+    const ev = cur.event;
+    garlandLevel.value += (ev.garlands * (0.45 + 0.55 * nightLevel.value) - garlandLevel.value) * Math.min(1, dt / 1.5);
+    confettiLevel.value += (ev.confetti - confettiLevel.value) * Math.min(1, dt / 2);
+    fireworksRate.value = reducedMotion() ? 0 : ev.fireworks;
     if (demo && assetsRef.current && (!flightsInput.value || Date.now() - flightsInput.value.receivedAt > 240_000)) {
       flightsInput.value = { flights: demoFlights(assetsRef.current.geo), receivedAt: Date.now() };
     }
@@ -501,6 +526,9 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
       <Splashes geo={assets.geo} level={rainLevel} pxScale={pxScale} />
       <Snow geo={assets.geo} level={snowLevel} pxScale={pxScale} />
       <Flights geo={assets.geo} input={flightsInput} pxScale={pxScale} night={nightLevel} contrails={contrailLevel} />
+      <Garlands geo={assets.geo} level={garlandLevel} glow={nightLevel} pxScale={pxScale} />
+      <Fireworks geo={assets.geo} rate={fireworksRate} flash={fireworkFlash} pxScale={pxScale} />
+      <Confetti geo={assets.geo} level={confettiLevel} pxScale={pxScale} />
     </>
   );
 }

@@ -13,8 +13,9 @@ export interface LayersResult {
   count: number;
   thresholds: number[];
   /**
-   * count × w × h × 2: R = 255, wo die Ebene sichtbar sein darf (gehört ihr oder einer näheren);
-   * G = 255, wo sie überhaupt gezeichnet werden muss (nicht tief unter näheren Ebenen verborgen).
+   * count × w × h × 2: R = 255, wo die Ebene gezeichnet wird – ihre eigenen Pixel und, hinter
+   * näheren Objekten, nur dort, wo sie die Ebene direkt daneben ist (nicht tief verborgen);
+   * G = 255 für die eigenen Pixel (dort Originalbild, sonst Füllung).
    */
   masks: Uint8Array;
   /** count × hw × hh: Disparität der Ebene, unter Verdeckungen glatt fortgesetzt. */
@@ -95,7 +96,125 @@ function findThresholds(d: Float32Array, w: number, h: number, max: number): num
     const r = Math.max(4, Math.round(bi * 0.3));
     for (let i = Math.max(0, bi - r); i <= Math.min(BINS - 1, bi + r); i++) sm[i] = 0;
   }
-  return out.sort((a, b) => a - b);
+  // Jede Schwelle ins nächste Tal der Pixelverteilung schieben: Dort läuft keine Fläche
+  // durch, sonst klafft an der Naht einer durchgehenden Fläche (Überhang, Boden) ein Spalt
+  const pix = new Float64Array(BINS);
+  for (let i = 0; i < w * h; i++) pix[Math.min(BINS - 1, Math.floor(d[i] * BINS))]++;
+  const ps = new Float64Array(BINS);
+  for (let i = 0; i < BINS; i++) {
+    let s = 0;
+    for (let k = -2; k <= 2; k++) s += pix[Math.min(BINS - 1, Math.max(0, i + k))];
+    ps[i] = s;
+  }
+  const moved = out.map((t) => {
+    const c = Math.floor(t * BINS);
+    const r = Math.max(4, Math.round(c * 0.12));
+    let best = c;
+    for (let i = Math.max(1, c - r); i <= Math.min(BINS - 2, c + r); i++) if (ps[i] < ps[best]) best = i;
+    return (best + 0.5) / BINS;
+  });
+  return [...new Set(moved)].sort((a, b) => a - b);
+}
+
+/**
+ * Für jeden Pixel die Ebene des nächstgelegenen ferneren Pixels (Ebene < eigene Ebene),
+ * per Abstandstransformation mit Labels (Chamfer, zwei Durchläufe) auf halber Auflösung.
+ */
+function behindLayers(own: Uint8Array, w: number, h: number, count: number): Uint8Array {
+  const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
+  const out = new Uint8Array(w * h);
+  const dist = new Float32Array(hw * hh);
+  const lab = new Uint8Array(hw * hh);
+  const ownHalf = new Uint8Array(hw * hh);
+  for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) ownHalf[y * hw + x] = own[Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2)];
+  const D = Math.SQRT2;
+  for (let L = 1; L < count; L++) {
+    for (let i = 0; i < hw * hh; i++) {
+      if (ownHalf[i] < L) {
+        dist[i] = 0;
+        lab[i] = ownHalf[i];
+      } else {
+        dist[i] = 1e9;
+        lab[i] = 0;
+      }
+    }
+    const relax = (i: number, j: number, c: number) => {
+      if (dist[j] + c < dist[i]) {
+        dist[i] = dist[j] + c;
+        lab[i] = lab[j];
+      }
+    };
+    for (let y = 0; y < hh; y++) {
+      for (let x = 0; x < hw; x++) {
+        const i = y * hw + x;
+        if (x > 0) relax(i, i - 1, 1);
+        if (y > 0) {
+          relax(i, i - hw, 1);
+          if (x > 0) relax(i, i - hw - 1, D);
+          if (x < hw - 1) relax(i, i - hw + 1, D);
+        }
+      }
+    }
+    for (let y = hh - 1; y >= 0; y--) {
+      for (let x = hw - 1; x >= 0; x--) {
+        const i = y * hw + x;
+        if (x < hw - 1) relax(i, i + 1, 1);
+        if (y < hh - 1) {
+          relax(i, i + hw, 1);
+          if (x < hw - 1) relax(i, i + hw + 1, D);
+          if (x > 0) relax(i, i + hw - 1, D);
+        }
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (own[i] === L) out[i] = lab[(y >> 1) * hw + (x >> 1)];
+      }
+    }
+  }
+  return out;
+}
+
+/** Breite des unsicheren Saums an Tiefenkanten (Bildpixel). */
+const EDGE_BAND_PX = 6;
+
+/**
+ * Jeder Pixel übernimmt die vorderste Ebene im Umkreis r – samt deren Tiefe (größte
+ * Disparität im Umkreis). Gibt die Disparität zurück, mit der die Ebenentiefen gebaut werden.
+ */
+function claimEdgeBand(own: Uint8Array, d: Float32Array, w: number, h: number, r: number): Float32Array {
+  const tmpO = new Uint8Array(w * h);
+  const tmpD = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let o = 0, m = 0;
+      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) {
+        const i = y * w + k;
+        if (own[i] > o) o = own[i];
+        if (d[i] > m) m = d[i];
+      }
+      tmpO[y * w + x] = o;
+      tmpD[y * w + x] = m;
+    }
+  }
+  const out = new Float32Array(d);
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) {
+      let o = 0, m = 0;
+      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) {
+        const i = k * w + x;
+        if (tmpO[i] > o) o = tmpO[i];
+        if (tmpD[i] > m) m = tmpD[i];
+      }
+      const i = y * w + x;
+      if (o > own[i]) {
+        own[i] = o;
+        out[i] = m;
+      }
+    }
+  }
+  return out;
 }
 
 /** Größte Verschiebung zwischen Ebenen bei Kamerabewegung (Bildpixel) – mit Reserve. */
@@ -123,6 +242,42 @@ function erode(own: Uint8Array, w: number, h: number, k: number, r: number): Uin
     }
   }
   return out;
+}
+
+/**
+ * Pixel, deren Ebene im Fenster (Radius r) weniger als minCount Pixel hat, gehen an die
+ * Ebene, die im Fenster am häufigsten ist.
+ */
+function removeSlivers(own: Uint8Array, w: number, h: number, count: number, r: number, minCount: number) {
+  const counts: Uint8Array[] = [];
+  const integral = new Int32Array((w + 1) * (h + 1));
+  for (let k = 0; k < count; k++) {
+    integral.fill(0);
+    for (let y = 0; y < h; y++) {
+      let row = 0;
+      for (let x = 0; x < w; x++) {
+        row += own[y * w + x] === k ? 1 : 0;
+        integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + row;
+      }
+    }
+    const c = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        c[y * w + x] = integral[y1 * (w + 1) + x1] - integral[y0 * (w + 1) + x1] - integral[y1 * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+      }
+    }
+    counts.push(c);
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (counts[own[i]][i] >= minCount) continue;
+    let best = own[i], bc = -1;
+    for (let k = 0; k < count; k++) {
+      if (k !== own[i] && counts[k][i] > bc) [best, bc] = [k, counts[k][i]];
+    }
+    own[i] = best;
+  }
 }
 
 /** In Kantenzonen (großer Sprung in der Umgebung) auf den näheren Extremwert setzen. */
@@ -167,7 +322,7 @@ function init(d: Float32Array, w: number, h: number, maxLayers: number): LayersR
   HH = Math.ceil(h / 2);
   // Weiche Übergänge an Kanten hart einer Seite zuordnen – sonst landen Zwischenwerte
   // (z. B. am Rand dünner Geländerstäbe) in Zwischenebenen und laufen als Geister mit
-  d = snapEdges(d, w, h, 3);
+  d = snapEdges(d, w, h, 6);
   const thresholds = findThresholds(d, w, h, maxLayers);
   count = thresholds.length + 1;
   owner = new Uint8Array(w * h);
@@ -176,16 +331,28 @@ function init(d: Float32Array, w: number, h: number, maxLayers: number): LayersR
     while (k < thresholds.length && d[i] > thresholds[k]) k++;
     owner[i] = k;
   }
+  // Splitter (nur wenige Pixel breite Ebenenteile, z. B. ein Saum am Überhang) der
+  // umgebenden Mehrheit zuschlagen – ihre Füllung würde sonst als graues Band hervorschauen
+  removeSlivers(owner, w, h, count, 4, 22);
+  removeSlivers(owner, w, h, count, 4, 22);
+  // Saum an Tiefenkanten dem Vordergrund zuschlagen: Die Kanten der Tiefenkarte liegen
+  // nicht pixelgenau auf den Farbkanten. Sonst blieben Pixel von Gebäude, Geländer oder
+  // Überhang in der Hintergrundebene zurück und stünden bei Bewegung als Geisterstreifen da.
+  const dLayer = claimEdgeBand(owner, d, w, h, EDGE_BAND_PX);
 
+  // Hinter einem näheren Objekt setzt sich nur die Ebene fort, die direkt daneben sichtbar
+  // ist (Ebene des nächstgelegenen ferneren Pixels) – alle anderen bleiben dort durchsichtig
+  const behind = behindLayers(owner, w, h, count);
   const masks = new Uint8Array(count * w * h * 2);
   for (let k = 0; k < count; k++) {
     const off = k * w * h * 2;
     // Was die nächste Ebene mit mehr als HIDDEN_PX Abstand zum Rand bedeckt, bleibt auch bei Kamerabewegung verborgen
     const covered = k + 1 < count ? erode(owner, w, h, k + 1, HIDDEN_PX) : null;
     for (let i = 0; i < w * h; i++) {
-      const vis = owner[i] >= k;
-      masks[off + i * 2] = vis ? 255 : 0;
-      masks[off + i * 2 + 1] = vis && !(covered && covered[i]) ? 255 : 0;
+      const own = owner[i] === k;
+      const vis = k === 0 || own || (owner[i] > k && behind[i] === k);
+      masks[off + i * 2] = vis && !(covered && covered[i]) ? 255 : 0;
+      masks[off + i * 2 + 1] = own ? 255 : 0;
     }
   }
 
@@ -200,7 +367,7 @@ function init(d: Float32Array, w: number, h: number, maxLayers: number): LayersR
         const i = y * w + x;
         if (owner[i] !== k) continue;
         const j = (y >> 1) * HW + (x >> 1);
-        vals[j] += d[i];
+        vals[j] += dLayer[i];
         wts[j] += 1;
       }
     }

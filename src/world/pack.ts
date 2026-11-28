@@ -38,6 +38,8 @@ export interface ScenePack {
     far: number;
     /** Stärke des Schwebens (1 = normal). */
     drift: number;
+    /** Leichter Zoom, damit beim Schweben nie der Bildrand ins Bild kommt (1 = keiner). */
+    overscan?: number;
   };
   /** Wasserfläche als Polygon: dort kräuseln sich die Spiegelungen. */
   water?: [number, number][];
@@ -56,6 +58,11 @@ export interface ScenePack {
    * Reiseflughöhe meist oberhalb des Bildausschnitts.
    */
   geo?: { lat: number; lon: number; altM: number; heading: number; horizonY: number; skyBand?: [number, number] };
+  /** Anlässe: Lichterketten (Punkte, Durchhang px, Abstand der Birnchen px) und Feuerwerksbereich. */
+  events?: {
+    garlands?: { points: [number, number][]; sag: number; spacing: number }[];
+    fireworks?: { x0: number; x1: number; y0: number; y1: number; launchY: number };
+  };
   /** Zufälliger Ort für einen Regenspritzer (Bildkoordinaten, Größe in px). */
   splash?: () => { x: number; y: number; size: number };
 }
