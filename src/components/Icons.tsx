@@ -128,6 +128,16 @@ export function RefreshIcon(props: IconProps) {
   );
 }
 
+/** Würfel: 3D-Welt an/aus. */
+export function CubeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 2.8 20 7.2v9.6L12 21.2 4 16.8V7.2Z" />
+      <path d="M4 7.2 12 11.6 20 7.2M12 11.6v9.6" />
+    </Svg>
+  );
+}
+
 export function PowerIcon(props: IconProps) {
   return (
     <Svg {...props}>

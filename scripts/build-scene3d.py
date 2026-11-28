@@ -261,21 +261,98 @@ def main():
         for l in range(2, len(LAYERS)):
             if PLATE_OF[l] <= j and l != 6:
                 masks[l] &= ~nd.binary_opening((D[j] < sky_eps), iterations=1) | nd.binary_erosion(masks[l], iterations=3)
-    # Himmel im Master, den die (neu gemalte) Plate ohne Brücke als Gebäude zeigt: Farbe wie der
-    # umgebende Himmel derselben Höhe und ohne Struktur (Fenster, Kanten) → Himmel
-    sure_sky = D[5] < 0.003
-    sky_ref = push_pull(np.where(sure_sky[..., None], P[5], 0).astype(np.float32), sure_sky)
-    lum = P[5].mean(axis=2)
-    texture = np.sqrt(np.maximum(nd.uniform_filter(lum ** 2, 5) - nd.uniform_filter(lum, 5) ** 2, 0))
-    near_layers = np.zeros((h, w), bool)
-    for l in range(3, len(LAYERS)):
-        near_layers |= masks[l]
-    # helle Himmelsstreifen zwischen dunklen Pfeilern haben viel „Struktur“ – dort reicht die Farbe
-    sky_like = (np.abs(P[5] - sky_ref).max(axis=2) < 20) & ((texture < 5) | (lum > 70)) & (D[5] < 0.12) & ~near_layers
-    sky_like = nd.binary_opening(sky_like, iterations=1)
+    # Himmel, den eine andere Plate als Gebäude zeigt: Farbe wie der umgebende Himmel derselben
+    # Höhe und ohne Struktur (Fenster, Kanten) → Himmel
+    rows = np.arange(h)[:, None]
+
+    def cover_of(j, above):
+        """Was in Plate j vor Ebene `above` liegt."""
+        c = np.zeros((h, w), bool)
+        for m in range(above + 1, len(LAYERS)):
+            if PLATE_OF[m] <= j:
+                c |= masks[m]
+        return c
+
+    def sky_like_of(j):
+        sure = D[j] < 0.003
+        if sure.sum() < 1000:
+            return np.zeros((h, w), bool)
+        ref = push_pull(np.where(sure[..., None], P[j], 0).astype(np.float32), sure)
+        lum = P[j].mean(axis=2)
+        texture = np.sqrt(np.maximum(nd.uniform_filter(lum ** 2, 5) - nd.uniform_filter(lum, 5) ** 2, 0))
+        # helle Himmelsstreifen zwischen dunklen Pfeilern haben viel „Struktur“ – dort reicht die Farbe
+        # (in den Clean Plates großzügiger: dort fehlt die Kontrolle durch den Master)
+        sl = (np.abs(P[j] - ref).max(axis=2) < (20 if j == 5 else 40)) & ((texture < 5) | (lum > 70)) & (D[j] < 0.12) & ~cover_of(j, 2)
+        sl = nd.binary_opening(sl, iterations=1)
+        # nicht unterhalb des Horizonts (Spiegelungen im Wasser)
+        return sl & (rows <= np.percentile(np.nonzero(sure)[0], 99.5) + 10)
+
+    sky_like = sky_like_of(5)
+    sky_like2 = sky_like_of(2)
     masks[1] &= ~sky_like
-    masks[2] &= ~sky_like
+    # Brücke: auch Himmel, den nur die Plate ohne Deutz zeigt (dort hinter dem Gebäude)
+    masks[2] &= ~sky_like & ~sky_like2
     print(f'  Himmel nachträglich erkannt: {sky_like.mean() * 100:.1f} %')
+
+    # Was eine Plate zeigt, gilt: Die Skyline nimmt je Pixel Form und Farbe aus der vordersten
+    # Plate, in der sie sichtbar ist (die Plate ohne Brücke malt unter der Hochbahn teils andere
+    # Häuser als die mit Brücke). Ferne Häuser sind teils mit Himmelstiefe geschätzt – was die
+    # Plate ohne Brücke als Haus kennt, bleibt Haus, wo beide Plates dasselbe zeigen.
+    plate1 = masks[1].copy()
+    src1 = np.ones((h, w), np.int8)
+    decided = np.zeros((h, w), bool)
+    new1 = plate1.copy()
+    for j in (5, 4, 3, 2):
+        vis = ~cover_of(j, 1) & ~decided
+        sl = sky_like if j == 5 else sky_like2 if j == 2 else sky_like_of(j)
+        # (im Master die Tiefe der Plate ohne Überhang: dessen gemalter Dunst ist keine Skyline)
+        dj = D[4] if j == 5 else D[j]
+        same = np.abs(nd.gaussian_filter(P[j] - P[1], (2, 2, 0))).max(axis=2) < 30
+        seen = clean(((dj > sky_cut) | (plate1 & same)) & ~sl, np.full((h, w), 99.0), 1, 400) & ~sl
+        new1[vis] = seen[vis]
+        src1[vis] = j
+        decided |= vis
+    masks[1] = new1
+    depth1 = D[1].copy()
+    for j in (2, 3, 4, 5):
+        dj = D[4] if j == 5 else D[j]
+        depth1 = np.where((src1 == j) & ~plate1, dj, depth1)
+
+    # Verdeckte Teile, die nur die Clean Plate der Ebene zeigt, gelten nur, wo diese an der
+    # Verdeckungskante zum Master passt. Sonst wird das Sichtbare von der Kante her fortgesetzt,
+    # damit die Parallaxe nichts Fremdes freilegt.
+    fill_from = {}
+    for l in range(1, 5):
+        k = PLATE_OF[l]
+        cover = cover_of(5, l)
+        if not cover.any():
+            continue
+        only_k = np.ones((h, w), bool)
+        for j in range(k + 1, 6):
+            only_k &= cover_of(j, l)
+        ring = ~nd.binary_dilation(cover, iterations=2) & nd.binary_dilation(cover, iterations=14)
+        # reiner Himmel in beiden zählt nicht (der Nachthimmel ist je Plate anders gemalt)
+        ring &= (D[5] > sky_cut) | (D[k] > sky_cut)
+        # Farbe grob vergleichen (Lichtschein und Wasserglitzern dürfen abweichen) …
+        agree = np.abs(nd.gaussian_filter(P[k] - P[5], (2, 2, 0))).max(axis=2) < 30
+        if l == 1:
+            # … und vor allem: Haus gegen Himmel darf nicht vertauscht sein
+            agree = np.where(masks[1] & plate1, agree, masks[1] == plate1)
+        agree = agree.astype(np.float32)
+        num = nd.uniform_filter(np.where(ring, agree, 0), 11)
+        den = nd.uniform_filter(ring.astype(np.float32), 11)
+        ag = np.where(den > 1e-3, num / np.maximum(den, 1e-3), 1.0)
+        dist, (iy, ix) = nd.distance_transform_edt(~ring, return_indices=True)
+        # nur so weit, wie die Parallaxe überhaupt freilegen kann
+        bad = only_k & (ag[iy, ix] < 0.6) & (dist < 60)
+        if not bad.any():
+            continue
+        masks[l] = np.where(bad, masks[l][iy, ix], masks[l])
+        fill_from[l] = (bad, iy, ix)
+        print(f'  Ebene {l} {LAYERS[l]}: {bad.mean() * 100:.1f} % verdeckt und von der Kante fortgesetzt')
+    if os.environ.get('SCENE3D_DEBUG'):
+        np.savez_compressed(os.path.join(CACHE, 'debug.npz'), m1=masks[1], m2=masks[2], plate1=plate1, src1=src1,
+                            bad1=fill_from[1][0] if 1 in fill_from else np.zeros((h, w), bool))
     for i, m in enumerate(masks):
         print(f'  Ebene {i} {LAYERS[i]:10s} {m.mean() * 100:5.1f} %')
 
@@ -329,6 +406,11 @@ def main():
             depth = np.zeros((h, w), np.float32)
         else:
             src = D[PLATE_OF[l]]
+            if l == 1:
+                src = depth1
+            if l in fill_from:
+                sel, iy, ix = fill_from[l]
+                src = np.where(sel, src[iy, ix], src)
             core = nd.binary_erosion(masks[l], iterations=2) if masks[l].sum() > 400 else masks[l]
             depth = push_pull(np.where(core, src, 0).astype(np.float32), core)
             # innerhalb der Ebene glätten (normalisierte Faltung), Kanten bleiben Sache der Maske
@@ -370,6 +452,11 @@ def main():
                     col[edge] = np.clip(bg + (fg - bg) / a3, 0, 255)[edge]
                     todo &= ~edge
                     region |= edge
+                if l in fill_from:
+                    sel, iy, ix = fill_from[l]
+                    col[sel] = VP[5][iy[sel], ix[sel]]
+                    todo &= ~sel
+                    region |= sel
                 # Rest (Saum außerhalb der Maske): von innen fortsetzen
                 region |= soft[l] > 0.02
                 known = region & ~todo
