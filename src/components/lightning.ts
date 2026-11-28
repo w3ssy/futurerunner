@@ -8,14 +8,14 @@
 export type LightningLevel = 'off' | 'rare' | 'sometimes' | 'often';
 
 /** Pause zwischen zwei Blitzen in Sekunden [min, max]. */
-const PAUSE: Record<Exclude<LightningLevel, 'off'>, [number, number]> = {
+export const PAUSE: Record<Exclude<LightningLevel, 'off'>, [number, number]> = {
   often: [6, 16],
   sometimes: [25, 60],
   rare: [70, 160],
 };
 
 /** Hellere Wolkenpartien im Bild (Anteil an Breite/Höhe) und Größe des Leuchtens. */
-const SPOTS: { x: number; y: number; w: number; h: number }[] = [
+export const SPOTS: { x: number; y: number; w: number; h: number }[] = [
   { x: 78, y: 10, w: 22, h: 22 }, // hinter den Türmen rechts
   { x: 68, y: 6, w: 18, h: 16 }, // Wolkenband oben Mitte
   { x: 57, y: 27, w: 14, h: 16 }, // hinter dem Dom
@@ -23,7 +23,7 @@ const SPOTS: { x: number; y: number; w: number; h: number }[] = [
   { x: 73, y: 22, w: 14, h: 14 }, // zwischen Hochbahn und Türmen
 ];
 
-const FLASH: Keyframe[][] = [
+export const FLASH: Keyframe[][] = [
   // einfacher Schlag mit Nachglühen
   [
     { opacity: 0, offset: 0 },

@@ -19,8 +19,8 @@ export const IMG_W = 1672;
 export const IMG_H = 941;
 
 /** Wasserfläche zwischen Brückenpfeilern und Oberkante Geländer. */
-const WATER_TOP = 596;
-const WATER_POLY: [number, number][] = [
+export const WATER_TOP = 596;
+export const WATER_POLY: [number, number][] = [
   [0, WATER_TOP],
   [1352, WATER_TOP],
   [1352, 646],
@@ -34,9 +34,9 @@ const WATER_POLY: [number, number][] = [
  * Verschiebung der Streifen. Muss zu .city-water in scene.css passen.
  */
 export const WATER_BOX = { x: 0, y: 590, w: 1360, h: 142 } as const;
-const waterBottom = (x: number) => 728 - Math.min(x, 1352) * 0.061;
+export const waterBottom = (x: number) => 728 - Math.min(x, 1352) * 0.061;
 /** Oberkante des sichtbaren Bodens (hinter dem Geländer). */
-const floorTop = (x: number) => Math.max(702, 872 - x * 0.124);
+export const floorTop = (x: number) => Math.max(702, 872 - x * 0.124);
 
 /** Regen braucht flüssige Bewegung … */
 const RAIN_FPS = 30;

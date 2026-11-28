@@ -18,11 +18,13 @@ interface SceneProps {
   lightning?: LightningLevel;
   /** Strömungstempo des Rheins, 1 = normal. */
   flow?: number;
+  /** Zeitraffer beim Laden erlauben (aus, wenn die Szene nur kurz als Platzhalter dient). */
+  intro?: boolean;
 }
 
 /** Alle Hintergründe aus scripts/build-scenes.py: <tageszeit>-<wetter>(-960).webp */
 const FILES = import.meta.glob<string>('../assets/design/scene/*.webp', { eager: true, import: 'default' });
-const SCENES: Record<string, { big: string; small: string }> = {};
+export const SCENES: Record<string, { big: string; small: string }> = {};
 for (const [path, url] of Object.entries(FILES)) {
   const m = path.match(/\/([a-z]+-[a-z]+?)(-960)?\.webp$/);
   if (!m) continue;
@@ -55,7 +57,7 @@ function preload(key: string): Promise<void> {
  * Positionslichter im Bild (Originalkoordinaten 1672 × 941, gemessen an nacht-klar).
  * kind: red = Flugwarnlicht, cyan = Dachbake, ufo = Schwebegleiter über dem Dom.
  */
-const LIGHTS: { x: number; y: number; kind: 'red' | 'cyan' | 'ufo' | 'ufo-nav'; dur: number; delay: number }[] = [
+export const LIGHTS: { x: number; y: number; kind: 'red' | 'cyan' | 'ufo' | 'ufo-nav'; dur: number; delay: number }[] = [
   { x: 1336, y: 92, kind: 'red', dur: 2.4, delay: 0 },
   { x: 1320, y: 98, kind: 'red', dur: 2.4, delay: 0.15 },
   { x: 1366, y: 100, kind: 'red', dur: 2.4, delay: 0.3 },
@@ -87,7 +89,7 @@ const LIGHTS: { x: number; y: number; kind: 'red' | 'cyan' | 'ufo' | 'ufo-nav'; 
  * Positionslichter, Wetterleuchten. Wechsel werden weich überblendet.
  * Rein dekorativ – alle Informationen stehen als Text im Vordergrund.
  */
-export function CityScene({ time, weather = 'bewoelkt', snow = 'none', rain = 0.45, lightning = 'off', flow = 1 }: SceneProps) {
+export function CityScene({ time, weather = 'bewoelkt', snow = 'none', rain = 0.45, lightning = 'off', flow = 1, intro: allowIntro = true }: SceneProps) {
   const forced = sceneOverride();
   const liveTime = forced?.time ?? time ?? timeOfDay(Date.now(), null, null);
   const liveWeather = forced?.weather ?? weather;
@@ -95,7 +97,7 @@ export function CityScene({ time, weather = 'bewoelkt', snow = 'none', rain = 0.
 
   // Zeitraffer beim Laden: Stationen durch den Tag, dann die aktuelle Szene
   const [intro] = useState<string[] | null>(() =>
-    introPlayed || forced || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    !allowIntro || introPlayed || forced || window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ? null
       : introSteps(liveTime, liveWeather).filter((k) => SCENES[k]),
   );

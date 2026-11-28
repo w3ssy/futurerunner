@@ -325,3 +325,9 @@
     opacity: 0.6;
   }
 }
+
+/* ── 3D-Welt (src/world/CityWorld.tsx) ────────────────────────────────── */
+.city-world {
+  position: absolute !important;
+  inset: 0;
+}

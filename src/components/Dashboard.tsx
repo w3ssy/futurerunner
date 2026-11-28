@@ -3,7 +3,7 @@ import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
 import { formatTime } from '../format';
 import { sceneWeather, timeOfDay } from '../scene';
-import { CityScene } from './CityScene';
+import { CityBackdrop } from './CityBackdrop';
 import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherScene';
 import { ForecastTape } from './ForecastTape';
 import { KoelnTicker } from './KoelnTicker';
@@ -103,7 +103,15 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       <main id="main" ref={mainRef} className="deck">
         <div className="viewport">
           <div className="viewport-scene" aria-hidden="true">
-            <CityScene time={sceneTime} weather={sceneKind} snow={snow} rain={rain} lightning={lightning} flow={flow} />
+            <CityBackdrop
+              time={sceneTime}
+              weather={sceneKind}
+              snow={snow}
+              rain={rain}
+              lightning={lightning}
+              flow={flow}
+              rhineLevelCm={rhine.data?.levelCm ?? null}
+            />
             <div className="viewport-veil" />
           </div>
           <WeatherReadout
