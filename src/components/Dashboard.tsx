@@ -3,14 +3,14 @@ import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
 import { formatTime } from '../format';
 import { sceneWeather, timeOfDay } from '../scene';
-import { CityBackdrop, readWorldPref, saveWorldPref, type WorldPref } from './CityBackdrop';
+import { CityBackdrop } from './CityBackdrop';
 import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherScene';
 import { ForecastTape } from './ForecastTape';
 import { KoelnTicker } from './KoelnTicker';
 import { NewsFeed } from './NewsFeed';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
-import { CubeIcon, PowerIcon, SunMoonIcon } from './Icons';
+import { PowerIcon, SunMoonIcon } from './Icons';
 import markImg from '../assets/design/futurerunner-mark.svg';
 
 interface Props {
@@ -44,13 +44,6 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
   const flights = usePolling(api.flights, FLIGHTS_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [worldPref, setWorldPref] = useState<WorldPref>(readWorldPref);
-  const [world3d, setWorld3d] = useState(false);
-  function toggleWorld() {
-    const next: WorldPref = world3d ? '2d' : '3d';
-    saveWorldPref(next);
-    setWorldPref(next);
-  }
   const mainRef = useRef<HTMLElement>(null);
 
   const snow = snowState(weather.data);
@@ -102,13 +95,6 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
               <span className="switch-text">{theme === 'day' ? 'An' : 'Aus'}</span>
             </span>
           </button>
-          <button type="button" className="bar-btn" onClick={toggleWorld} aria-pressed={world3d} title="Hintergrund als 3D-Welt oder als gemalte 2D-Szene">
-            <CubeIcon />
-            <span>3D-Welt</span>
-            <span className="switch" aria-hidden="true">
-              <span className="switch-text">{world3d ? 'An' : 'Aus'}</span>
-            </span>
-          </button>
           <span className="bar-sep" aria-hidden="true" />
           <button type="button" className="bar-btn" onClick={logout} disabled={loggingOut}>
             <PowerIcon />
@@ -127,10 +113,10 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
               rain={rain}
               lightning={lightning}
               flow={flow}
+              windSpeed={weather.data?.current.windSpeed}
+              windDirection={weather.data?.current.windDirection}
               rhineLevelCm={rhine.data?.levelCm ?? null}
               flights={flights.data}
-              pref={worldPref}
-              onActiveChange={setWorld3d}
             />
             <div className="viewport-veil" />
           </div>

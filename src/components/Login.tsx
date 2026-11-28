@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiRequestError } from '../api';
 import type { SessionInfo } from '../../shared/types';
-import { CityScene } from './CityScene';
+import { LivingScene } from '../scene2d/LivingScene';
 import { BrandMark } from './Icons';
 
 interface Props {
@@ -75,7 +75,7 @@ export function Login({ notice, onSuccess }: Props) {
 
   return (
     <div className="login">
-      <CityScene />
+      <LivingScene weather="klar" />
       <main className="login-panel">
         <p className="brand">
           <BrandMark />

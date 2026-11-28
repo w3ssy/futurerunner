@@ -331,3 +331,26 @@
   position: absolute !important;
   inset: 0;
 }
+
+/* ── Lebendige 2D-Szene (src/scene2d/LivingScene.tsx) ─────────────────── */
+.city-living-frame {
+  --pos-x: 0.92;
+  --pos-y: 0.5;
+}
+.city-gl,
+.city-life {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.35s ease-out;
+}
+.city-gl[data-ready='true'],
+.city-life[data-ready='true'] {
+  opacity: 1;
+}
+.city-life {
+  z-index: 2;
+}

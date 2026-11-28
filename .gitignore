@@ -3,5 +3,8 @@ dist
 .env
 *.log
 design/.cache/
-# Quellbilder der 3D-Ebenen (groß, nicht im Repo) – nur die Konfiguration wird versioniert
+# Quellbilder der 3D-Ebenen und 2D-Rohplatten (groß, nicht im Repo) – nur die aufbereiteten WebPs in src/assets werden versioniert
 design/assets/hintergruende2/*.png
+design/assets/scene2d/*.png
+design/assets/scene2d/*.jpg
+design/assets/scene2d/sprites/*.png
