@@ -1,14 +1,15 @@
+import type { SceneTime, SceneWeather } from '../scene';
+
 /**
- * Szenenpaket: alles, was einen Hintergrund der 3D-Welt ausmacht. Ein neuer Hintergrund
- * braucht nur ein neues Paket – der Renderer (CityWorld, sceneMaterial, layers.worker)
- * ist unabhängig vom Motiv.
+ * Szenenpaket: alles, was einen Hintergrund der 3D-Welt ausmacht. Der Renderer
+ * (CityWorld, plateMaterial) ist unabhängig vom Motiv.
  *
  * Einen neuen Hintergrund bauen:
- *  1. Bild(er) im selben Ausschnitt ablegen, je Tageszeit/Wetter eins (mindestens eins).
- *  2. Tiefenkarte erzeugen: node scripts/build-depth.mjs <bild> <ausgabe.webp> (Hinweise im Skript)
- *  3. Paket anlegen (siehe packs/deutz.ts): Bildgröße, Bilder, Tiefe und optional
- *     Wasserfläche, Lichter, Neon, Blitzstellen und Flächen für Regenspritzer.
- * Ebenen, Kantenmasken und Hintergrundfüllung berechnet die Seite selbst.
+ *  1. Bildsatz in deckungsgleichen Ebenen erzeugen (Master + Clean Plates ohne die vorderen
+ *     Ebenen, je Tageszeit, dazu Himmel-Varianten) – Vorlage: design/assets/hintergruende2.
+ *  2. python scripts/build-scene3d.py <ordner> src/assets/scene3d/<name>
+ *     → je Ebene Alpha, Tiefe und Farben je Variante, plus manifest.json (Lichter, Kanten).
+ *  3. Paket anlegen (siehe packs/deutz.ts): Varianten-Zuordnung, Wasser, Neon, Blitzstellen.
  */
 
 export interface PackLight {
@@ -19,17 +20,35 @@ export interface PackLight {
   delay: number;
 }
 
+/** Ausgabe von scripts/build-scene3d.py. */
+export interface PlateManifest {
+  width: number;
+  height: number;
+  layers: { id: number; name: string; depth: string; alpha: string; median: number }[];
+  /** Variante → Farbdatei je Ebene. */
+  variants: Record<string, string[]>;
+  skies: string[];
+  lights: { x: number; y: number; kind: 'red' | 'cyan' }[];
+  railTop: [number, number][];
+  overhangRim: [number, number][];
+}
+
 export interface ScenePack {
   id: string;
   /** Bildgröße der Vorlage in Pixeln; alle Koordinaten unten beziehen sich darauf. */
   width: number;
   height: number;
-  /** Bilder je Szene (<tageszeit>-<wetter>), groß und optional klein. */
-  images: Record<string, { big: string; small: string }>;
-  /** Szene, falls die gewünschte fehlt. */
-  fallbackScene: string;
-  /** Tiefenkarte aus scripts/build-depth.mjs (R/G = 16-Bit-Disparität, groß = nah). */
-  depthUrl: string;
+  /** Fertige Bildebenen. */
+  plates: {
+    manifest: PlateManifest;
+    /** Dateiname → URL (aus import.meta.glob). */
+    files: Record<string, string>;
+    /** Welche Farbvariante und welcher Himmel zu Tageszeit/Wetter gehören (sky null = Himmel der Variante). */
+    look(time: SceneTime, weather: SceneWeather): { variant: string; sky: string | null };
+    /** Ebene mit dem Fluss (Wasserbewegung) und mit dem Neonschild. */
+    waterLayer?: number;
+    neonLayer?: number;
+  };
   camera: {
     /** Vertikaler Bildwinkel der Vorlage in Grad. */
     vfov: number;
@@ -41,8 +60,8 @@ export interface ScenePack {
     /** Leichter Zoom, damit beim Schweben nie der Bildrand ins Bild kommt (1 = keiner). */
     overscan?: number;
   };
-  /** Wasserfläche als Polygon: dort kräuseln sich die Spiegelungen. */
-  water?: [number, number][];
+  /** Wasser: Oberkante (Uferlinie) und Unterkante in px – dort kräuseln sich die Spiegelungen. */
+  water?: { top: number; bottom: number };
   /** Positionslichter. */
   lights?: PackLight[];
   /** Neonschild: Rechteck (Röhrenaussetzer) und elliptischer Schein. */

@@ -1,51 +1,89 @@
-import depthUrl from '../../assets/design/scene-depth.webp';
-import { LIGHTS, SCENES } from '../../components/CityScene';
+import manifestJson from '../../assets/scene3d/deutz/manifest.json';
 import { SPOTS } from '../../components/lightning';
-import { IMG_H, IMG_W, WATER_POLY, WATER_TOP, floorTop, waterBottom } from '../../components/sceneFx';
-import type { ScenePack } from '../pack';
+import type { PackLight, PlateManifest, ScenePack } from '../pack';
 
-/** Köln-Deutz bei Nacht und Tag: Promenade, Rhein, Hohenzollernbrücke, Dom, Hochbahn. */
+/**
+ * Köln-Deutz: Promenade mit Geländer, Rhein, Hohenzollernbrücke, Hochbahn, Dom, Skyline,
+ * Deutz-Gebäude mit Neonschild, Überhang und Raumschiff. Ebenen aus
+ * design/assets/hintergruende2 → scripts/build-scene3d.py → src/assets/scene3d/deutz.
+ */
+
+const manifest = manifestJson as unknown as PlateManifest;
+const files = import.meta.glob<string>('../../assets/scene3d/deutz/*.webp', { eager: true, import: 'default' });
+const byName: Record<string, string> = {};
+for (const [path, url] of Object.entries(files)) byName[path.split('/').pop()!] = url;
+
+const W = manifest.width;
+const H = manifest.height;
+/** Oberkante des Wassers (Uferlinie). */
+const WATER_TOP = 626;
+/** Handlauf des Geländers bei x (aus dem Build-Manifest). */
+const railTop = (x: number) => {
+  const r = manifest.railTop;
+  if (!r.length) return 780;
+  const i = r.findIndex((p) => p[0] >= x);
+  if (i < 0) return r[r.length - 1][1];
+  if (i === 0) return r[0][1];
+  const [x0, y0] = r[i - 1];
+  const [x1, y1] = r[i];
+  return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0 || 1);
+};
+
+/** Positionslichter aus dem Bild (rote Flugwarnlichter, blaue Dachbaken), zufällig getaktet. */
+let seed = 7;
+const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+const lights: PackLight[] = manifest.lights.map((l) => ({
+  ...l,
+  dur: l.kind === 'red' ? 2.4 + rnd() * 1.4 : 3.8 + rnd() * 1.2,
+  delay: rnd() * 3,
+}));
+
 export const deutz: ScenePack = {
   id: 'deutz',
-  width: IMG_W,
-  height: IMG_H,
-  images: SCENES,
-  fallbackScene: 'nacht-bewoelkt',
-  depthUrl,
+  width: W,
+  height: H,
+  plates: {
+    manifest,
+    files: byName,
+    look(time, weather) {
+      const snowy = weather === 'schnee';
+      const day = time === 'tag' || time === 'morgen';
+      const variant = snowy ? (day ? 'tag-schnee' : 'nacht-schnee') : time;
+      // Himmel: klar = der gemalte der Variante; sonst passende Wolken
+      let sky: string | null = null;
+      if (weather === 'bewoelkt' || weather === 'nebel' || snowy) sky = day ? 'sky-tag-bewoelkt.webp' : 'sky-nacht-bewoelkt.webp';
+      if (weather === 'regen') sky = time === 'tag' ? 'sky-tag-bewoelkt.webp' : 'sky-gewitter.webp';
+      return { variant, sky };
+    },
+    waterLayer: 1,
+    neonLayer: 3,
+  },
   camera: { vfov: 38, near: 2.6, far: 420, drift: 1, overscan: 1.035 },
-  water: WATER_POLY,
-  lights: LIGHTS,
-  neon: { rect: [1500, 206, 86, 330], glow: [1543, 371, 111.1, 304.9] },
+  water: { top: WATER_TOP, bottom: 900 },
+  lights,
+  neon: { rect: [1508, 255, 70, 316], glow: [1543, 411, 96, 300] },
   lightning: SPOTS,
-  // Rheinboulevard Deutz, Blick über den Rhein auf den Dom (Dom liegt bei x ≈ 955)
-  geo: { lat: 50.9372, lon: 6.9706, altM: 10, heading: 293, horizonY: 520, skyBand: [4.5, 15] },
+  // Rheinboulevard Deutz, Blick über den Rhein auf den Dom
+  geo: { lat: 50.9372, lon: 6.9706, altM: 10, heading: 293, horizonY: WATER_TOP - 4, skyBand: [4.5, 15] },
   events: {
     garlands: [
-      // zwischen den Geländerpfosten
-      {
-        points: [
-          [0, 734], [62, 728], [240, 716], [418, 704], [615, 693], [845, 678], [970, 669],
-          [1078, 663], [1185, 655], [1282, 650], [1390, 642], [1478, 638],
-        ],
-        sag: 10,
-        spacing: 11,
-      },
+      // auf dem Handlauf des Geländers
+      { points: manifest.railTop.filter((_, i) => i % 3 === 0).map(([x, y]) => [x, y + 2]), sag: 9, spacing: 11 },
       // unter der Kante des Überhangs
-      { points: [[0, 313], [150, 291], [300, 266], [450, 242], [600, 222], [750, 203], [900, 184]], sag: 14, spacing: 12 },
+      { points: manifest.overhangRim.filter((p, i) => i % 3 === 0 && p[1] < 560).map(([x, y]) => [x, y - 2]), sag: 14, spacing: 12 },
     ],
-    // freier Himmel rechts vom Überhang und über der Skyline
-    fireworks: { x0: 640, x1: 1460, y0: 60, y1: 290, launchY: 560 },
+    fireworks: { x0: 980, x1: 1470, y0: 40, y1: 250, launchY: 610 },
   },
   splash() {
-    // wie sceneFx.ts: gut ein Drittel auf dem Wasser, der Rest auf der Promenade
-    const x = Math.random() * IMG_W;
-    if (Math.random() < 0.38 && x < 1352) {
-      const yb = waterBottom(x);
-      const y = WATER_TOP + 6 + Math.random() * (yb - WATER_TOP - 8);
-      return { x, y, size: 2 + ((y - WATER_TOP) / (yb - WATER_TOP)) * 4 };
+    // gut ein Drittel auf dem Wasser, der Rest auf der Promenade
+    const x = Math.random() * W;
+    const rt = railTop(x);
+    if (Math.random() < 0.38 && x < 1340) {
+      const y = WATER_TOP + 8 + Math.random() * Math.max(10, rt - WATER_TOP - 14);
+      return { x, y, size: 2 + ((y - WATER_TOP) / Math.max(1, rt - WATER_TOP)) * 4 };
     }
-    const top = floorTop(x);
-    const y = top + Math.random() * (IMG_H - top);
-    return { x, y, size: 3 + ((y - 700) / (IMG_H - 700)) * 7 };
+    const top = rt + 110;
+    const y = top + Math.random() * Math.max(10, H - top);
+    return { x, y, size: 3 + ((y - top) / Math.max(1, H - top)) * 8 };
   },
 };

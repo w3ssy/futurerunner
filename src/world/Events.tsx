@@ -62,8 +62,11 @@ export function Garlands({ geo, level, glow, pxScale }: { geo: SceneGeo; level: 
           const t = k / n;
           const x = x0 + (x1 - x0) * t;
           const y = y0 + (y1 - y0) * t + sag * 4 * t * (1 - t);
-          // Tiefe der Stelle, an der die Kette hängt (Pfosten/Kante), leicht davor
-          const d = Math.max(dispAt(geo, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 3), dispAt(geo, x, y, 1));
+          // Tiefe der Aufhängung (Kante/Pfosten auf der Linie und knapp darüber), nicht
+          // die des Hintergrunds unter dem Durchhang – sonst bliebe die Kette stehen
+          const ax = x0 + (x1 - x0) * t, ay = y0 + (y1 - y0) * t;
+          let d = 0;
+          for (let dy = -24; dy <= 4; dy += 2) d = Math.max(d, dispAt(geo, ax, ay + dy, 3));
           toScene(geo, x, y, zOf(geo, d) * 0.985, tmp, 0);
           pos.push(tmp[0], tmp[1], tmp[2]);
           info.push(Math.random(), Math.random());
@@ -202,7 +205,7 @@ export function Fireworks({
     const dt = Math.min(delta, 0.1);
     const { width, height } = geo.proj;
     const water = geo.pack.water;
-    const waterTop = water ? Math.min(...water.map((p) => p[1])) : height;
+    const waterTop = water ? water.top : height;
     const area = geo.pack.events?.fireworks ?? { x0: width * 0.2, x1: width * 0.9, y0: height * 0.08, y1: height * 0.35, launchY: height * 0.6 };
 
     // Raketen starten

@@ -4,19 +4,9 @@ import * as THREE from 'three';
 import { CityScene, type SnowState } from '../components/CityScene';
 import { FLASH, PAUSE, type LightningLevel } from '../components/lightning';
 import { introSteps, sceneOverride, timeOfDay, type SceneTime, type SceneWeather } from '../scene';
-import {
-  MAX_LAYERS,
-  buildGrid,
-  createLayerMaterial,
-  createSceneUniforms,
-  fillTexture,
-  projectionOf,
-  readDisparity,
-  sceneTexture,
-  type SceneUniforms,
-} from './sceneMaterial';
+import { buildGrid, projectionOf } from './sceneMaterial';
+import { colorTexture, createPlateMaterial, dataTexture, type PlateShared } from './plateMaterial';
 import { Lights, Rain, Snow, Splashes, type SceneGeo } from './Effects';
-import type { FillResult, LayersResult } from './layers.worker';
 import type { ScenePack } from './pack';
 import { Flights, demoFlights, type FlightsInput } from './Flights';
 import { Confetti, Fireworks, Garlands } from './Events';
@@ -25,9 +15,10 @@ import type { FlightsPayload } from '../../shared/types';
 import { deutz } from './packs/deutz';
 
 /**
- * Die Szene als echte 3D-Welt: dasselbe Gemälde wie die 2D-Szene, aber anhand seiner
- * Tiefenkarte in Tiefenebenen im Raum aufgespannt (sceneMaterial.ts, layers.worker.ts).
- * Das Motiv kommt aus einem Szenenpaket (pack.ts) – heute Köln-Deutz. Die Kamera schwebt sanft,
+ * Die Szene als echte 3D-Welt aus fertigen, deckungsgleichen Bildebenen (scripts/build-scene3d.py):
+ * Himmel, Skyline mit Rhein, Brücke, Deutz, Promenade, Überhang, Raumschiff – jede mit eigener
+ * Tiefe. Hinter jeder Ebene liegt die vollständig gemalte Ebene dahinter, deshalb entstehen bei
+ * Kamerabewegung keine Lücken. Das Motiv kommt aus einem Szenenpaket (pack.ts). Die Kamera schwebt sanft,
  * beim Laden fährt sie durch den Zeitraffer. Regen, Schnee, Spritzer und Lichter sind
  * echte 3D-Objekte und werden von Geländer, Brücke und Gebäuden verdeckt.
  * Bis Bild und Tiefe geladen sind, liegt die 2D-Szene darunter – in Ruhe sind beide
@@ -76,16 +67,13 @@ const PACK: ScenePack = deutz;
 
 export default function CityWorld(props: CityWorldProps) {
   const pack = PACK;
-  const SCENES = pack.images;
   const forced = sceneOverride();
   const liveTime = forced?.time ?? props.time ?? timeOfDay(Date.now(), null, null);
   const liveWeather = forced?.weather ?? props.weather;
-  const liveKey = SCENES[`${liveTime}-${liveWeather}`] ? `${liveTime}-${liveWeather}` : pack.fallbackScene;
+  const liveKey = `${liveTime}-${liveWeather}`;
 
   // Zeitraffer beim Laden – wie die 2D-Szene, aber als Kamerafahrt
-  const [intro] = useState<string[] | null>(() =>
-    introPlayed || forced || reducedMotion() ? null : introSteps(liveTime, liveWeather).filter((k) => SCENES[k]),
-  );
+  const [intro] = useState<string[] | null>(() => (introPlayed || forced || reducedMotion() ? null : introSteps(liveTime, liveWeather)));
   const [ready, setReady] = useState(false);
   // Anlass (Weihnachtsmarkt, Silvester, Karneval, Kölner Lichter) – jede halbe Minute neu bestimmen
   const [cityEvent, setCityEvent] = useState<EventState>(() => eventAt(Date.now()));
@@ -161,17 +149,12 @@ interface Fx {
   event: EventState;
 }
 
-interface SceneTex {
-  image: THREE.Texture;
-  fill: THREE.Texture;
-}
-
 function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: Fx; onReady: () => void; onPoorPerformance?: () => void }) {
   const { gl, camera, invalidate, size } = useThree();
   const proj = useMemo(() => projectionOf(pack), [pack]);
-  const [assets, setAssets] = useState<{ geo: SceneGeo; layers: LayersResult } | null>(null);
-  const textures = useRef(new Map<string, Promise<SceneTex>>());
-  const worker = useRef<{ w: Worker; pending: Map<string, (r: FillResult) => void> } | null>(null);
+  const plates = pack.plates;
+  const [assets, setAssets] = useState<{ geo: SceneGeo; alpha: THREE.Texture[]; depth: THREE.Texture[] } | null>(null);
+  const textures = useRef(new Map<string, Promise<THREE.Texture[]>>());
   const pxScale = useMemo(() => ({ value: 1 }), []);
   const lightOpacity = useMemo(() => ({ value: 1 }), []);
   const rainLevel = useMemo(() => ({ value: 0 }), []);
@@ -181,6 +164,16 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
   const confettiLevel = useMemo(() => ({ value: 0 }), []);
   const fireworksRate = useMemo(() => ({ value: 0 }), []);
   const flightsInput = useMemo<{ value: FlightsInput | null }>(() => ({ value: null }), []);
+  const shared = useMemo<PlateShared>(
+    () => ({
+      water: new THREE.Vector3(pack.water?.top ?? 1e5, pack.water?.bottom ?? 1e5 + 1, 0),
+      neon: { value: pack.neon ? 1 : 0 },
+      flicker: { value: 0 },
+      flash: { value: 0 },
+      flashSpot: new THREE.Vector4(70, 12, 18, 18),
+    }),
+    [pack],
+  );
 
   // Flugdaten: echte vom Server, in der Entwicklung mit ?flights=demo ausgedachte
   const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('flights') === 'demo';
@@ -190,69 +183,89 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
   }, [fx.flights, demo, flightsInput]);
   const snowLevel = useMemo(() => ({ value: 0 }), []);
 
-  // ── Laden ─────────────────────────────────────────────────────────────────
-  const useBig = size.width * Math.min(window.devicePixelRatio, 1.25) > 1100;
-  /** Bild laden und im Worker die verdeckten Bereiche jeder Ebene füllen. */
-  const textureFor = (key: string) => {
-    let p = textures.current.get(key);
-    if (!p) {
-      const s = pack.images[key];
-      p = loadImage(useBig ? s.big : s.small || s.big).then(async (img) => {
-        const image = sceneTexture(img);
-        gl.initTexture(image);
-        const wk = worker.current!;
-        const bitmap = await createImageBitmap(img);
-        const res = await new Promise<FillResult>((resolve) => {
-          wk.pending.set(key, resolve);
-          wk.w.postMessage({ type: 'fill', id: key, bitmap }, [bitmap]);
-        });
-        const fill = fillTexture(res.data, assetsRef.current!.layers);
-        gl.initTexture(fill);
-        return { image, fill };
-      });
-      textures.current.set(key, p);
-    }
-    return p;
-  };
-
-  // Tiefenkarte laden und im Worker in Ebenen zerlegen
+  // ── Laden: Alpha und Tiefe je Ebene, daraus die Fläche für Effekte ─────────
   const assetsRef = useRef(assets);
   assetsRef.current = assets;
   useEffect(() => {
     let cancelled = false;
-    const w = new Worker(new URL('./layers.worker.ts', import.meta.url), { type: 'module' });
-    const pending = new Map<string, (r: FillResult) => void>();
-    worker.current = { w, pending };
-    loadImage(pack.depthUrl).then((img) => {
+    const layers = plates.manifest.layers;
+    Promise.all([
+      Promise.all(layers.map((l) => loadImage(plates.files[l.alpha]))),
+      Promise.all(layers.map((l) => loadImage(plates.files[l.depth]))),
+    ]).then(([alphaImgs, depthImgs]) => {
       if (cancelled) return;
-      const disp = readDisparity(img, pack.width, pack.height);
-      w.onmessage = (e: MessageEvent<LayersResult | FillResult>) => {
-        const msg = e.data;
-        if (msg.type === 'layers') {
-          if (import.meta.env.DEV) console.info('[world] Tiefenebenen', msg.count, msg.thresholds.map((t) => t.toFixed(4)).join(' '));
-          if (!cancelled) setAssets({ geo: { pack, proj, disp }, layers: msg });
-        } else {
-          pending.get(msg.id)?.(msg);
-          pending.delete(msg.id);
-        }
+      const { width: w, height: h } = pack;
+      // Effekte sitzen auf der vordersten Ebene je Pixel (deren Tiefenfläche)
+      const read = (img: HTMLImageElement, cw: number, ch: number) => {
+        const c = document.createElement('canvas');
+        c.width = cw;
+        c.height = ch;
+        const ctx = c.getContext('2d', { willReadFrequently: true })!;
+        ctx.drawImage(img, 0, 0, cw, ch);
+        return ctx.getImageData(0, 0, cw, ch).data;
       };
-      const copy = disp.slice();
-      w.postMessage({ type: 'init', disp: copy, w: pack.width, h: pack.height, maxLayers: MAX_LAYERS }, [copy.buffer]);
+      const hw = depthImgs[0].naturalWidth, hh = depthImgs[0].naturalHeight;
+      const surface = new Float32Array(w * h);
+      layers.forEach((_, l) => {
+        if (l === 0) return;
+        const al = read(alphaImgs[l], w, h);
+        const dp = read(depthImgs[l], hw, hh);
+        for (let y = 0; y < h; y++) {
+          const dy = Math.min(hh - 1, (y * hh) / h) | 0;
+          for (let x = 0; x < w; x++) {
+            const i = y * w + x;
+            if (al[i * 4] < 128) continue;
+            const j = (dy * hw + Math.min(hw - 1, ((x * hw) / w) | 0)) * 4;
+            surface[i] = (dp[j] * 256 + dp[j + 1]) / 65535;
+          }
+        }
+      });
+      const alpha = alphaImgs.map((i) => dataTexture(i, false));
+      const depth = depthImgs.map((i) => dataTexture(i, true));
+      [...alpha, ...depth].forEach((t) => gl.initTexture(t));
+      setAssets({ geo: { pack, proj, disp: surface }, alpha, depth });
     });
     return () => {
       cancelled = true;
-      w.terminate();
-      worker.current = null;
     };
-  }, [pack, proj]);
+  }, [pack, proj, plates, gl]);
 
-  const uniforms = useMemo<SceneUniforms | null>(() => (assets ? createSceneUniforms(pack, assets.layers) : null), [assets, pack]);
-  const materials = useMemo(
-    () => (uniforms && assets ? Array.from({ length: assets.layers.count }, (_, k) => createLayerMaterial(proj, uniforms, k)) : []),
-    [uniforms, assets, proj],
-  );
+  const materials = useMemo(() => {
+    if (!assets) return [];
+    return plates.manifest.layers.map((l) =>
+      createPlateMaterial(proj, shared, { alpha: assets.alpha[l.id], depth: assets.depth[l.id] }, {
+        layer: l.id,
+        sky: l.id === 0,
+        water: l.id === plates.waterLayer,
+        neon: l.id === plates.neonLayer && pack.neon ? pack.neon.rect : null,
+        glow: l.id === plates.neonLayer && pack.neon ? pack.neon.glow : null,
+      }),
+    );
+  }, [assets, plates, proj, shared, pack]);
   // Ebenen sind glatte Flächen: ein grobes Gitter genügt, die Kanten kommen pixelgenau aus der Maske
-  const grid = useMemo(() => buildGrid(418, 236), []);
+  const grid = useMemo(() => buildGrid(418, 256, 0.06), []);
+
+  /** Farbbilder aller Ebenen für eine Szene (<tageszeit>-<wetter>). */
+  const textureFor = (key: string) => {
+    const [time, weather] = key.split('-') as [SceneTime, SceneWeather];
+    const look = plates.look(time, weather);
+    const variant = plates.manifest.variants[look.variant] ? look.variant : Object.keys(plates.manifest.variants)[0];
+    const id = `${variant}|${look.sky ?? ''}`;
+    let p = textures.current.get(id);
+    if (!p) {
+      const files = [...plates.manifest.variants[variant]];
+      if (look.sky && plates.files[look.sky]) files[0] = look.sky;
+      p = Promise.all(files.map((f) => loadImage(plates.files[f]))).then((imgs) =>
+        imgs.map((img) => {
+          const t = colorTexture(img);
+          gl.initTexture(t);
+          return t;
+        }),
+      );
+      textures.current.set(id, p);
+    }
+    return p;
+  };
 
   // ── Szenenwechsel: Überblendung A → B ──────────────────────────────────────
   const fade = useRef<{ key: string | null; start: number; ms: number; pending: string | null }>({
@@ -261,29 +274,28 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     ms: 0,
     pending: null,
   });
+  const fading = useRef(false);
   useEffect(() => {
-    if (!uniforms) return;
+    if (!materials.length) return;
     let cancelled = false;
     const f = fade.current;
     f.pending = fx.target;
     textureFor(fx.target).then((tex) => {
       if (cancelled || f.pending !== fx.target) return;
-      if (!uniforms.uTexA.value) {
-        uniforms.uTexA.value = tex.image;
-        uniforms.uFillA.value = tex.fill;
+      if (!materials[0].uniforms.uColA.value) {
+        materials.forEach((m, l) => (m.uniforms.uColA.value = tex[l]));
         f.key = fx.target;
         onReady();
         return;
       }
       if (f.key === fx.target) return;
       // laufende Blende abschließen, dann neue starten
-      if (uniforms.uTexB.value && uniforms.uMix.value > 0) {
-        uniforms.uTexA.value = uniforms.uTexB.value;
-        uniforms.uFillA.value = uniforms.uFillB.value;
-      }
-      uniforms.uTexB.value = tex.image;
-      uniforms.uFillB.value = tex.fill;
-      uniforms.uMix.value = 0;
+      materials.forEach((m, l) => {
+        if (fading.current && m.uniforms.uColB.value) m.uniforms.uColA.value = m.uniforms.uColB.value;
+        m.uniforms.uColB.value = tex[l];
+        m.uniforms.uMix.value = 0;
+      });
+      fading.current = true;
       f.key = fx.target;
       f.ms = reducedMotion() ? 0 : fx.fadeMs;
       f.start = performance.now();
@@ -293,13 +305,13 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     };
     // textureFor hängt nur an stabilen Werten
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fx.target, uniforms]);
+  }, [fx.target, materials]);
 
   // ── Blitz ────────────────────────────────────────────────────────────────
   const flash = useRef({ start: -1, dur: 1, shape: 0 });
   useEffect(() => {
     const spots = pack.lightning ?? [];
-    if (fx.lightning === 'off' || !uniforms || !spots.length) return;
+    if (fx.lightning === 'off' || !spots.length) return;
     let timer = 0;
     let lastSpot = -1;
     const level = fx.lightning;
@@ -314,7 +326,7 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
         if (i === lastSpot) i = (i + 1) % spots.length;
         lastSpot = i;
         const s = spots[i];
-        uniforms.uFlashSpot.value.set(s.x + (Math.random() - 0.5) * 4, s.y + (Math.random() - 0.5) * 4, s.w, s.h);
+        shared.flashSpot.set(s.x + (Math.random() - 0.5) * 4, s.y + (Math.random() - 0.5) * 4, s.w, s.h);
         flash.current = { start: performance.now(), dur: 900 + Math.random() * 700, shape: Math.floor(Math.random() * FLASH.length) };
       }
       schedule();
@@ -322,15 +334,15 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     schedule(true);
     return () => {
       window.clearTimeout(timer);
-      uniforms.uFlash.value = 0;
+      shared.flash.value = 0;
       flash.current.start = -1;
     };
-  }, [fx.lightning, uniforms, pack]);
+  }, [fx.lightning, shared, pack]);
 
   /** Feuerwerk erhellt kurz die Wolken (weiches Wetterleuchten an der Explosionsstelle). */
   const fireworkFlash = (x: number, y: number) => {
-    if (!uniforms || flash.current.start >= 0) return;
-    uniforms.uFlashSpot.value.set(x, y, 16, 16);
+    if (flash.current.start >= 0) return;
+    shared.flashSpot.set(x, y, 16, 16);
     flash.current = { start: performance.now(), dur: 900, shape: FLASH.length - 1 };
   };
 
@@ -393,13 +405,12 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     cam.aspect = pack.width / pack.height;
     cam.setViewOffset(fullW, fullH, (fullW - w) * posX, (fullH - h) * posY, w, h);
     pxScale.value = scale * gl.getPixelRatio();
-    if (uniforms) uniforms.uRestArea.value = 1 / (pxScale.value * pxScale.value);
 
     // Kamerabewegung
     const m = motion.current;
     let ox = 0, oy = 0, oz = 0;
     if (!reducedMotion()) {
-      if (cur.introSteps && m.introStart < 0 && uniforms?.uTexA.value) {
+      if (cur.introSteps && m.introStart < 0 && materials[0]?.uniforms.uColA.value) {
         m.introStart = t;
         m.introEnd = t + (cur.introSteps * INTRO_STEP_MS + INTRO_FADE_MS + 400) / 1000;
       }
@@ -428,20 +439,22 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     cam.rotation.set(0, 0, 0);
     cam.updateProjectionMatrix();
 
-    if (!uniforms) return;
+    if (!materials.length) return;
 
     // Überblendung
     const f = fade.current;
-    if (uniforms.uTexB.value) {
+    if (fading.current) {
       const k = f.ms > 0 ? Math.min(1, (performance.now() - f.start) / f.ms) : 1;
-      uniforms.uMix.value = k * k * (3 - 2 * k);
-      if (k >= 1) {
-        uniforms.uTexA.value = uniforms.uTexB.value;
-        uniforms.uFillA.value = uniforms.uFillB.value;
-        uniforms.uTexB.value = null;
-        uniforms.uFillB.value = null;
-        uniforms.uMix.value = 0;
-      }
+      const e = k * k * (3 - 2 * k);
+      materials.forEach((m) => {
+        m.uniforms.uMix.value = e;
+        if (k >= 1) {
+          m.uniforms.uColA.value = m.uniforms.uColB.value;
+          m.uniforms.uColB.value = null;
+          m.uniforms.uMix.value = 0;
+        }
+      });
+      if (k >= 1) fading.current = false;
     }
 
     // Wasser mit Strömungstempo (wie sceneFx: weich angepasst, 0.6–1.8)
@@ -449,7 +462,7 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
     const targetFlow = Number.isFinite(cur.flow) ? Math.min(1.8, Math.max(0.6, cur.flow)) : 1;
     s.flow += (targetFlow - s.flow) * Math.min(1, dt * 0.3);
     s.waterTime += dt * s.flow;
-    uniforms.uWaterTime.value = s.waterTime;
+    shared.water.z = s.waterTime;
 
     // Neon atmet (5,5 s hin und her), Röhrenaussetzer alle 29 s
     s.timeOpacity += (TIME_OPACITY[cur.sceneTime] - s.timeOpacity) * Math.min(1, dt / 0.7);
@@ -461,8 +474,8 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
       const q = (((t - 6) / 29) % 1) * 100;
       flick = q >= 88.4 && q < 88.8 ? 0.85 : q >= 89.3 && q < 89.6 ? 0.6 : q >= 90.6 && q < 91.4 ? 0.9 : 0;
     }
-    uniforms.uNeon.value = (reducedMotion() ? 0.7 : breathe) * s.timeOpacity;
-    uniforms.uFlicker.value = reducedMotion() ? 0 : flick * s.timeOpacity;
+    shared.neon.value = (reducedMotion() ? 0.7 : breathe) * s.timeOpacity;
+    shared.flicker.value = reducedMotion() ? 0 : flick * s.timeOpacity;
     lightOpacity.value = s.timeOpacity;
 
     // Blitz (Keyframes aus lightning.ts, ease-out über die ganze Dauer)
@@ -471,7 +484,7 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
       const k = (performance.now() - fl.start) / fl.dur;
       if (k >= 1) {
         fl.start = -1;
-        uniforms.uFlash.value = 0;
+        shared.flash.value = 0;
       } else {
         const e = 1 - Math.pow(1 - k, 1.8);
         const frames = FLASH[fl.shape];
@@ -484,7 +497,7 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
             break;
           }
         }
-        uniforms.uFlash.value = v;
+        shared.flash.value = v;
       }
     }
 
@@ -510,16 +523,17 @@ function World({ pack, fx, onReady, onPoorPerformance }: { pack: ScenePack; fx: 
 
   // Intro-Stationen vorladen, damit die Blenden pünktlich kommen
   useEffect(() => {
-    if (uniforms) fx.preload.forEach((k) => void textureFor(k));
+    if (materials.length) fx.preload.forEach((k) => void textureFor(k));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uniforms]);
+  }, [materials]);
 
   if (!assets || !materials.length) return null;
+  // in Ebenen-Reihenfolge: jede Ebene liegt vor allen mit kleinerer Nummer
+  const order = plates.manifest.layers.map((l) => l.id);
   return (
     <>
-      {/* von hinten nach vorn: fernste Ebene zuerst */}
-      {materials.map((m, k) => (
-        <mesh key={k} geometry={grid} material={m} frustumCulled={false} renderOrder={k} />
+      {order.map((id, k) => (
+        <mesh key={id} geometry={grid} material={materials[id]} frustumCulled={false} renderOrder={k} />
       ))}
       <Lights geo={assets.geo} pxScale={pxScale} opacity={lightOpacity} />
       <Rain geo={assets.geo} level={rainLevel} />

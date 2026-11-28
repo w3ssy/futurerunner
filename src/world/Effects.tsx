@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { ScenePack } from './pack';
 import { unproject, type Projection } from './sceneMaterial';
 
-/** Disparität der Szene (Bildgröße) und ihre Projektion – Grundlage für Positionen im Raum. */
+/** Disparität der gezeichneten Flächen (Bildgröße) und ihre Projektion – Grundlage für Positionen im Raum. */
 export interface SceneGeo {
   pack: ScenePack;
   proj: Projection;
