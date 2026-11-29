@@ -40,6 +40,10 @@ export class SessionStore {
     this.sessions.delete(id);
   }
 
+  destroyAll(): void {
+    this.sessions.clear();
+  }
+
   /** Meldet alle anderen Sitzungen ab (z. B. nach einer Passwortänderung). */
   destroyAllExcept(id: string): void {
     for (const key of this.sessions.keys()) if (key !== id) this.sessions.delete(key);

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { buildApp, SESSION_COOKIE } from './app.js';
@@ -482,6 +484,70 @@ test('Passwort ändern: Regeln, Sitzungspflicht, Herkunft', async () => {
   assert.equal(foreign.statusCode, 403);
   assert.equal(foreign.json().error, 'forbidden');
   assert.equal((await login(app)).statusCode, 200, 'Passwort unverändert');
+});
+
+test('Passwort zurücksetzen: neuer DASHBOARD_PASSWORD_HASH schlägt das in der Oberfläche geänderte Passwort', async () => {
+  const first = await setup();
+  const cookie = sessionCookie(await login(first.app));
+  assert.equal((await changePassword(first.app, cookie, PASSWORD, 'in-der-ui-gesetzt-1')).statusCode, 204);
+
+  // Gleiche Umgebung → Datei gilt weiter
+  const same = await setup({ DATA_DIR: first.dataDir });
+  assert.equal((await login(same.app, 'in-der-ui-gesetzt-1')).statusCode, 200);
+
+  // Neuer Hash in der Umgebung → er gilt, Datei wird verworfen
+  const RESET = 'zurueckgesetzt-per-env-1';
+  const reset = await setup({ DATA_DIR: first.dataDir, DASHBOARD_PASSWORD_HASH: await hashPassword(RESET, 2 ** 14) });
+  assert.equal((await login(reset.app, 'in-der-ui-gesetzt-1')).statusCode, 401);
+  assert.equal((await login(reset.app, RESET)).statusCode, 200);
+  assert.ok(!existsSync(join(first.dataDir, 'password.json')), 'veraltete Datei entfernt');
+});
+
+test('Passwort zurücksetzen: password.json ohne Fingerabdruck (ältere Version) gilt als veraltet', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fr-test-'));
+  writeFileSync(join(dir, 'password.json'), JSON.stringify({ hash: await hashPassword('alte-ui-version-1', 2 ** 14), changedAt: '2026-11-29T18:00:00Z' }));
+  const { app } = await setup({ DATA_DIR: dir });
+  assert.equal((await login(app)).statusCode, 200, 'DASHBOARD_PASSWORD_HASH gilt');
+});
+
+function runSetPassword(dataDir: string, password: string, envHash = HASH) {
+  return execFileSync(process.execPath, [join(process.cwd(), 'scripts/set-password.mjs')], {
+    input: password,
+    cwd: dataDir, // keine .env aus dem Projekt laden
+    env: { ...process.env, DATA_DIR: dataDir, DASHBOARD_PASSWORD_HASH: envHash },
+    encoding: 'utf8',
+  });
+}
+
+test('set-password: Befehl setzt das Passwort ohne .env und ohne Neustart, alle Sitzungen abgemeldet', async () => {
+  const { app, dataDir } = await setup();
+  const cookie = sessionCookie(await login(app));
+
+  assert.match(runSetPassword(dataDir, 'per-befehl-gesetzt-1'), /Passwort gesetzt/);
+
+  assert.equal((await app.inject({ url: '/api/session', headers: { cookie } })).statusCode, 401, 'laufende Sitzung abgemeldet');
+  assert.equal((await login(app)).statusCode, 401, 'altes Passwort gilt nicht mehr');
+  const ok = await login(app, 'per-befehl-gesetzt-1');
+  assert.equal(ok.statusCode, 200, 'neues Passwort gilt sofort');
+
+  // Danach in der Oberfläche ändern funktioniert weiter
+  assert.equal((await changePassword(app, sessionCookie(ok), 'per-befehl-gesetzt-1', 'danach-in-der-ui-1')).statusCode, 204);
+  assert.equal((await login(app, 'danach-in-der-ui-1')).statusCode, 200);
+
+  // Übersteht den Neustart
+  const again = await setup({ DATA_DIR: dataDir });
+  assert.equal((await login(again.app, 'danach-in-der-ui-1')).statusCode, 200);
+});
+
+test('set-password: zu kurz wird abgelehnt, Datei löschen → wieder DASHBOARD_PASSWORD_HASH', async () => {
+  const { app, dataDir } = await setup();
+  assert.throws(() => runSetPassword(dataDir, 'kurz'), /12 Zeichen/);
+  assert.ok(!existsSync(join(dataDir, 'password.json')));
+
+  runSetPassword(dataDir, 'per-befehl-gesetzt-2');
+  assert.equal((await login(app, 'per-befehl-gesetzt-2')).statusCode, 200);
+  rmSync(join(dataDir, 'password.json'));
+  assert.equal((await login(app)).statusCode, 200, 'ohne Datei gilt wieder die Umgebung');
 });
 
 test('Passwort-Datei beschädigt → Start mit klarer Meldung', async () => {

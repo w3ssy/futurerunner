@@ -16,7 +16,8 @@
     "start": "node dist/server/server/index.js",
     "test": "tsx --test server/app.test.ts server/tv.test.ts server/ticker.test.ts server/rhine.test.ts server/flights.test.ts",
     "hash-password": "node scripts/hash-password.mjs",
-    "session-secret": "node scripts/hash-password.mjs --secret"
+    "session-secret": "node scripts/hash-password.mjs --secret",
+    "set-password": "node scripts/set-password.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

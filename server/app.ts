@@ -61,8 +61,19 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     bodyLimit: 4 * 1024,
   });
 
-  const passwords = new PasswordStore(config.passwordHash, join(config.dataDir, 'password.json'), now);
   const sessions = new SessionStore(config.sessionTtlMs, now);
+  const passwords = new PasswordStore(config.passwordHash, join(config.dataDir, 'password.json'), {
+    now,
+    onWarn: (msg) => app.log.warn(msg),
+    // Passwort von außen gesetzt (set-password) → niemand bleibt mit dem alten Passwort angemeldet
+    onExternalChange: () => {
+      sessions.destroyAll();
+      app.log.warn('Passwort wurde außerhalb der Oberfläche geändert – alle Sitzungen abgemeldet');
+    },
+  });
+  if (passwords.resetFromEnv) {
+    app.log.warn('DASHBOARD_PASSWORD_HASH wurde neu gesetzt – das zuvor gesetzte Passwort (password.json) ist verworfen');
+  }
   const limiter = new LoginLimiter(config.login, now);
   const weather = new WeatherService({
     ...config.weather,
@@ -92,6 +103,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
   app.addHook('onRequest', async (req) => {
     const raw = req.cookies[SESSION_COOKIE];
     if (!raw) return;
+    passwords.current(); // per Befehl gesetztes Passwort sofort übernehmen (meldet dann alle ab)
     const unsigned = req.unsignCookie(raw);
     if (unsigned.valid && unsigned.value) req.session = sessions.get(unsigned.value);
   });
