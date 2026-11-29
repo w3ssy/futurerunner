@@ -4,6 +4,7 @@ export const TZ = 'Europe/Berlin';
 const timeFmt = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 const secFmt = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, second: '2-digit' });
 const longDateFmt = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
+const shortDateNowFmt = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, weekday: 'short', day: '2-digit', month: '2-digit' });
 const ymdFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hourFmt = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' });
 // Kalenderdaten (YYYY-MM-DD) werden als UTC-Mittag interpretiert, damit kein Tag verrutscht.
@@ -21,6 +22,8 @@ export function clockParts(now: number): { hhmm: string; ss: string } {
 
 export const formatTime = (iso: string | number) => timeFmt.format(typeof iso === 'number' ? iso : Date.parse(iso));
 export const formatLongDate = (now: number) => longDateFmt.format(now);
+/** „So 29.11.“ – kurzes Datum für den Kopf der Wetterspalte. */
+export const formatShortDate = (now: number) => shortDateNowFmt.format(now).replace('.,', '');
 export const berlinToday = (now: number) => ymdFmt.format(now);
 export const berlinHour = (now: number) => Number(hourFmt.formatToParts(now).find((p) => p.type === 'hour')?.value ?? 0);
 

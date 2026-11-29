@@ -1,5 +1,5 @@
 import type { RhinePayload, WeatherPayload } from '../../shared/types';
-import { clockParts, cm, compass, dayName, formatLongDate, formatTime, relativeAge, shortDate, temp } from '../format';
+import { clockParts, cm, compass, dayName, formatLongDate, formatShortDate, formatTime, relativeAge, shortDate, temp } from '../format';
 import type { SnowState } from './CityScene';
 import type { LightningLevel } from './lightning';
 import type { SceneTime } from '../scene';
@@ -59,38 +59,52 @@ export function lightningLevel(data: WeatherPayload | null, time: SceneTime): Li
   }
 }
 
-/** Hauptanzeige über der Stadt: Ort, Uhr, aktuelles Wetter, Schnee, Abrufstatus. */
+/**
+ * Wetterspalte links im Panel: Ort und Datum, Uhr mit Sekundenskala, aktuelles
+ * Wetter, Rheinpegel und Quelle – als gestapelte, durch Linien getrennte Blöcke.
+ */
 export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhine }: Props) {
   const { hhmm, ss } = clockParts(now);
 
   return (
     <section className="readout" aria-labelledby="scene-title">
-      <h1 id="scene-title" className="readout-place" tabIndex={-1}>
-        Köln-Deutz
-      </h1>
-      <p className="readout-date">{formatLongDate(now)}</p>
+      <header className="side-head">
+        <h1 id="scene-title" className="readout-place" tabIndex={-1}>
+          <span className="readout-sec" aria-hidden="true">
+            Sec-01 //{' '}
+          </span>
+          Köln-Deutz
+        </h1>
+        <p className="readout-date">
+          <span aria-hidden="true">{formatShortDate(now)}</span>
+          <span className="sr-only">{formatLongDate(now)}</span>
+        </p>
+      </header>
 
-      <LiveClock hhmm={hhmm} iso={new Date(now).toISOString()} />
-      <SecondsRuler seconds={Number(ss)} />
+      <div className="side-block side-time">
+        <div className="clock-row">
+          <LiveClock hhmm={hhmm} iso={new Date(now).toISOString()} />
+          <p className="clock-live" aria-hidden="true">
+            <span className="clock-live-dot" />
+            Live
+            <span className="clock-sec">{ss}</span>
+          </p>
+        </div>
+        <SecondsRuler seconds={Number(ss)} />
+      </div>
 
       {data ? (
         <>
           <Current data={data} snow={snow} />
-          {rhine ? (
-            <div className="capsules">
-              <RhineCapsule data={rhine.data} error={rhine.error} />
-            </div>
-          ) : null}
-          <div className="fetch">
+          {rhine ? <RhineCapsule data={rhine.data} error={rhine.error} /> : null}
+          <footer className="side-foot">
             <FetchStatus data={data} now={now} clientError={error} />
-            <button type="button" className="chip-btn" onClick={onRefresh} disabled={loading}>
-              <RefreshIcon className={loading ? 'spin' : undefined} />
-              <span>{loading ? 'Lädt …' : 'Aktualisieren'}</span>
-            </button>
-          </div>
+          </footer>
         </>
       ) : (
-        <ErrorOrLoading error={error} loading={loading} onRefresh={onRefresh} />
+        <div className="side-block">
+          <ErrorOrLoading error={error} loading={loading} onRefresh={onRefresh} />
+        </div>
       )}
     </section>
   );
@@ -100,50 +114,55 @@ function Current({ data, snow }: { data: WeatherPayload; snow: SnowState }) {
   const c = data.current;
   const rounded = Math.round(c.temperature);
   return (
-    <div className="current">
+    <div className="side-block current">
       <h2 className="sr-only">Aktuelles Wetter</h2>
-      <WeatherIcon condition={c.condition} isDay={c.isDay} className="current-icon" />
-      <p className="current-temp">
-        <span className="sr-only">Temperatur </span>
-        <span className="current-value">{`${rounded < 0 ? '−' : ''}${Math.abs(rounded)}`}</span>
-        <span className="current-unit">°C</span>
-      </p>
-      <div className="current-text">
-        <p className="current-label">{c.label}</p>
-        <dl className="current-facts">
-          <div>
-            <dt>Gefühlt</dt>
-            <dd>{temp(c.apparentTemperature)}</dd>
-          </div>
-          <div>
-            <dt>Wind</dt>
-            <dd>
-              {Math.round(c.windSpeed)} km/h {compass(c.windDirection)}
-            </dd>
-          </div>
-          <div>
-            <dt>Feuchte</dt>
-            <dd>{Math.round(c.humidity)} %</dd>
-          </div>
-          {c.precipitation > 0 ? (
-            <div>
-              <dt>Niederschlag</dt>
-              <dd>{c.precipitation.toLocaleString('de-DE')} mm</dd>
-            </div>
-          ) : null}
-          <SnowFact data={data} state={snow} />
-        </dl>
+      <div className="current-main">
+        <p className="current-temp">
+          <span className="sr-only">Temperatur </span>
+          <span className="current-value">{`${rounded < 0 ? '−' : ''}${Math.abs(rounded)}`}</span>
+          <span className="current-unit">°C</span>
+        </p>
+        <div className="current-cond">
+          <WeatherIcon condition={c.condition} isDay={c.isDay} className="current-icon" />
+          <p className="current-label">{c.label}</p>
+        </div>
       </div>
+      <dl className="current-facts">
+        <div>
+          <dt className="sr-only">Gefühlt</dt>
+          <dd>
+            {temp(c.apparentTemperature)} <span className="current-unit-tag">gefühlt</span>
+          </dd>
+        </div>
+        <div>
+          <dt className="sr-only">Wind</dt>
+          <dd>
+            {Math.round(c.windSpeed)} km/h {compass(c.windDirection)}
+          </dd>
+        </div>
+        <div>
+          <dt className="sr-only">Luftfeuchte</dt>
+          <dd>
+            {Math.round(c.humidity)} % <span className="current-unit-tag">rH</span>
+          </dd>
+        </div>
+        {c.precipitation > 0 ? (
+          <div>
+            <dt className="sr-only">Niederschlag</dt>
+            <dd>{c.precipitation.toLocaleString('de-DE')} mm</dd>
+          </div>
+        ) : null}
+      </dl>
+      <SnowLine data={data} state={snow} />
     </div>
   );
 }
 
 /**
- * Schnee als dezenter Eintrag in der Faktenzeile. Kommt Schnee oder schneit es,
- * wird der Eintrag eisblau mit „!“-Plakette; Einzelheiten stehen im Tooltip
- * und für Screenreader im Text.
+ * Schnee als eigene Zeile unter den Fakten. Kommt Schnee oder schneit es, wird
+ * sie eisblau mit Warnsymbol; Einzelheiten stehen im Tooltip und für Screenreader im Text.
  */
-function SnowFact({ data, state }: { data: WeatherPayload; state: SnowState }) {
+function SnowLine({ data, state }: { data: WeatherPayload; state: SnowState }) {
   const s = data.nextSnow;
   let short: string;
   let detail: string;
@@ -153,7 +172,7 @@ function SnowFact({ data, state }: { data: WeatherPayload; state: SnowState }) {
     short = todayAmount >= 0.1 ? `es schneit · ca. ${cm(todayAmount)}` : 'es schneit';
     detail = todayAmount >= 0.1 ? `Heute insgesamt ca. ${cm(todayAmount)} erwartet` : 'Menge laut Prognose gering';
   } else if (s) {
-    const when = s.daysAhead === 0 ? 'heute' : s.daysAhead === 1 ? 'morgen' : `${dayName(s.date, data.today, true)}, ${shortDate(s.date)}`;
+    const when = s.daysAhead === 0 ? 'heute' : s.daysAhead === 1 ? 'morgen' : `${dayName(s.date, data.today, false)} ${shortDate(s.date)}`;
     short = s.amountCm !== null ? `${when} · ca. ${cm(s.amountCm)}` : when;
     const parts = [s.amountCm !== null ? `ca. ${cm(s.amountCm)} Neuschnee` : 'Menge nicht angegeben'];
     if (s.daysAhead > 1) parts.push(`in ${s.daysAhead} Tagen`);
@@ -165,22 +184,11 @@ function SnowFact({ data, state }: { data: WeatherPayload; state: SnowState }) {
   }
 
   return (
-    <div className="snow-fact" data-state={state} title={detail}>
-      <dt>
-        {state !== 'none' ? (
-          <span className="snow-flag" aria-hidden="true">
-            !
-          </span>
-        ) : (
-          <SnowflakeIcon className="snow-fact-icon" />
-        )}
-        Schnee
-      </dt>
-      <dd>
-        {short}
-        <span className="sr-only"> ({detail})</span>
-      </dd>
-    </div>
+    <p className="snow-line" data-state={state} title={detail}>
+      {state !== 'none' ? <WarningIcon className="snow-line-icon" /> : <SnowflakeIcon className="snow-line-icon" />}
+      <span className="snow-line-key">Schnee:</span> {short}
+      <span className="sr-only"> ({detail})</span>
+    </p>
   );
 }
 
@@ -197,8 +205,10 @@ function FetchStatus({ data, now, clientError }: { data: WeatherPayload; now: nu
     );
   }
   return (
-    <p className="fetch-status">
-      Abruf {formatTime(data.fetchedAt)} · Messung {formatTime(data.current.observedAt)} · {data.source}
+    <p className="fetch-status" title={`Abruf ${formatTime(data.fetchedAt)} · Messung ${formatTime(data.current.observedAt)}`}>
+      <span aria-hidden="true">Src: </span>
+      <span className="sr-only">Quelle </span>
+      {data.source} // {formatTime(data.current.observedAt)}
     </p>
   );
 }

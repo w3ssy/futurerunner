@@ -15,19 +15,17 @@ const TREND = {
 
 const meters = (cm: number) => (cm / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Wasserstand am Pegel Köln als Kapsel neben der Schneemeldung. */
+/** Wasserstand am Pegel Köln als Block in der Wetterspalte: Pegel, Trend, 48-h-Verlauf, Fakten. */
 export function RhineCapsule({ data, error }: Props) {
   if (!data) {
     if (!error) return null;
     return (
-      <div className="capsule plate rhine" data-state="error" role="group" aria-labelledby="rhine-title">
-        <WaveIcon className="rhine-icon" />
-        <div>
-          <h2 id="rhine-title" className="rhine-headline">
-            Rhein
-          </h2>
-          <p className="rhine-detail">Pegel nicht abrufbar: {error}</p>
-        </div>
+      <div className="side-block rhine" data-state="error" role="group" aria-labelledby="rhine-title">
+        <h2 id="rhine-title" className="rhine-headline">
+          <WaveIcon className="rhine-icon" />
+          <span className="rhine-name">Rhein</span>
+        </h2>
+        <p className="rhine-detail">Pegel nicht abrufbar: {error}</p>
       </div>
     );
   }
@@ -50,35 +48,35 @@ export function RhineCapsule({ data, error }: Props) {
   if (data.dischargeM3s !== null) facts.push(`${Math.round(data.dischargeM3s).toLocaleString('de-DE')} m³/s`);
 
   return (
-    <div className="capsule plate rhine" data-state={state} role="group" aria-labelledby="rhine-title">
-      <WaveIcon className="rhine-icon" />
-      <div className="rhine-text">
-        <h2 id="rhine-title" className="rhine-headline">
-          <span className="rhine-name">Rhein</span>
-          <span className="rhine-level">{meters(data.levelCm)} m</span>
-          <span className="rhine-trend" data-trend={data.trend}>
-            <span aria-hidden="true">{trend.arrow}</span> {trend.text}
-          </span>
-        </h2>
-        {flag ? <p className="rhine-flag">{flag}</p> : null}
-        <p className="rhine-detail">
-          {facts.join(' · ')}
-          {facts.length ? ' · ' : ''}
-          {data.stale ? (
-            <span className="rhine-stale" title={data.staleReason ?? undefined}>
-              Veraltet, Stand {formatTime(data.measuredAt)}
-            </span>
-          ) : (
-            <>Stand {formatTime(data.measuredAt)}</>
-          )}
-        </p>
-      </div>
+    <div className="side-block rhine" data-state={state} role="group" aria-labelledby="rhine-title">
+      <h2 id="rhine-title" className="rhine-headline">
+        <span className="rhine-name">
+          Rhein <span aria-hidden="true">//</span>
+        </span>
+        <span className="rhine-level">{meters(data.levelCm)} m</span>
+        <span className="rhine-trend" data-trend={data.trend} title={trend.text}>
+          <span aria-hidden="true">{trend.arrow}</span>
+          <span className="sr-only">{trend.text}</span>
+        </span>
+      </h2>
+      {flag ? <p className="rhine-flag">{flag}</p> : null}
       <Sparkline data={data} />
+      <p className="rhine-detail">
+        {facts.join(' · ')}
+        {facts.length ? ' · ' : ''}
+        {data.stale ? (
+          <span className="rhine-stale" title={data.staleReason ?? undefined}>
+            Veraltet, Stand {formatTime(data.measuredAt)}
+          </span>
+        ) : (
+          <>Stand {formatTime(data.measuredAt)}</>
+        )}
+      </p>
     </div>
   );
 }
 
-/** Verlauf der letzten 48 h als Linie; für Screenreader als Text mit Spanne. */
+/** Verlauf der letzten 48 h als Linie über die ganze Spaltenbreite; für Screenreader als Text mit Spanne. */
 function Sparkline({ data }: { data: RhinePayload }) {
   const pts = data.history;
   if (pts.length < 2) return null;
@@ -87,19 +85,22 @@ function Sparkline({ data }: { data: RhinePayload }) {
   const max = Math.max(...values);
   const span = Math.max(max - min, 4); // flache Linien nicht künstlich aufblasen
   const mid = (min + max) / 2;
-  const W = 100;
-  const H = 30;
-  const points = values
-    .map((v, i) => `${((i / (values.length - 1)) * W).toFixed(1)},${(H / 2 - ((v - mid) / span) * (H - 6)).toFixed(1)}`)
-    .join(' ');
-  const last = points.split(' ').at(-1)!.split(',');
+  const W = 200;
+  const H = 40;
+  const xy = values.map((v, i) => [(i / (values.length - 1)) * W, H / 2 - ((v - mid) / span) * (H - 8)] as const);
+  const line = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const [lx, ly] = xy[xy.length - 1];
   return (
     <figure className="rhine-spark">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
-        <circle cx={last[0]} cy={last[1]} r="2.2" fill="currentColor" />
-      </svg>
       <figcaption className="rhine-spark-label">48 h</figcaption>
+      <div className="rhine-spark-plot" aria-hidden="true">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+          <polygon className="rhine-spark-area" points={`0,${H} ${line} ${W},${H}`} />
+          <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+        </svg>
+        {/* Punkt als HTML, damit er trotz gestreckter Grafik rund bleibt */}
+        <span className="rhine-spark-dot" style={{ left: `${(lx / W) * 100}%`, top: `${(ly / H) * 100}%` }} />
+      </div>
       <span className="sr-only">
         Verlauf der letzten 48 Stunden zwischen {meters(min)} und {meters(max)} Metern.
       </span>
