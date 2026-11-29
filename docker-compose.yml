@@ -16,7 +16,14 @@ services:
       # und per Firewall nur den Proxy zulassen.
       - "3000:3000"
     read_only: true
+    volumes:
+      # Beschreibbar trotz read_only: hier liegt das in der Oberfläche geänderte Passwort (als Hash).
+      # Ein benanntes Volume übernimmt beim ersten Start die Rechte aus dem Image (Benutzer node).
+      - futurerunner-data:/data
     tmpfs:
       - /tmp
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  futurerunner-data:

@@ -4,7 +4,9 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import type { AppConfig } from './config.js';
 import { LoginLimiter, SessionStore, type Session } from './auth.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
+import { PasswordStore } from './password-store.js';
+import { join } from 'node:path';
 import { WeatherService, WeatherUnavailableError } from './weather.js';
 import { TvService } from './tv.js';
 import { NewsService, NewsUnavailableError } from './news.js';
@@ -15,6 +17,8 @@ import { createSocialService, type SocialService } from './social.js';
 import type { ApiError, SessionInfo } from '../shared/types.js';
 
 export const SESSION_COOKIE = 'fr_session';
+/** Gleiche Untergrenze wie scripts/hash-password.mjs. */
+export const MIN_PASSWORD_LENGTH = 12;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -57,6 +61,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     bodyLimit: 4 * 1024,
   });
 
+  const passwords = new PasswordStore(config.passwordHash, join(config.dataDir, 'password.json'), now);
   const sessions = new SessionStore(config.sessionTtlMs, now);
   const limiter = new LoginLimiter(config.login, now);
   const weather = new WeatherService({
@@ -162,7 +167,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
         });
       }
 
-      const ok = await verifyPassword(req.body.password, config.passwordHash);
+      const ok = await verifyPassword(req.body.password, passwords.current());
       if (!ok) {
         const attemptsRemaining = limiter.fail(ip);
         req.log.warn({ ip }, 'Fehlgeschlagener Login');
@@ -203,6 +208,77 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       authenticated: true,
       expiresAt: new Date(req.session!.expiresAt).toISOString(),
     }));
+
+    // Passwort ändern: aktuelles Passwort ist Pflicht (Schutz bei offen gelassener Sitzung),
+    // Fehlversuche zählen auf dieselbe Sperre wie beim Login.
+    priv.post<{ Body: { currentPassword: string; newPassword: string } }>(
+      '/api/password',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            required: ['currentPassword', 'newPassword'],
+            additionalProperties: false,
+            properties: {
+              currentPassword: { type: 'string', minLength: 1, maxLength: 256 },
+              newPassword: { type: 'string', minLength: 1, maxLength: 256 },
+            },
+          },
+        },
+      },
+      async (req, reply) => {
+        if (!sameOrigin(req)) return apiError(reply, 403, { error: 'forbidden', message: 'Ungültige Herkunft' });
+
+        const ip = req.ip;
+        const decision = limiter.check(ip);
+        if (!decision.allowed) {
+          const retryAfterSeconds = Math.ceil(decision.retryAfterMs / 1000);
+          reply.header('Retry-After', String(retryAfterSeconds));
+          return apiError(reply, 429, {
+            error: 'too_many_attempts',
+            message: 'Zu viele Fehlversuche. Vorübergehend gesperrt.',
+            retryAfterSeconds,
+          });
+        }
+
+        const { currentPassword, newPassword } = req.body;
+        // 403 statt 401: Die Sitzung ist gültig, nur das bestätigende Passwort stimmt nicht.
+        if (!(await verifyPassword(currentPassword, passwords.current()))) {
+          const attemptsRemaining = limiter.fail(ip);
+          req.log.warn({ ip }, 'Passwortänderung mit falschem aktuellem Passwort');
+          await sleep(config.login.failureDelayMs + Math.floor(Math.random() * 200));
+          return apiError(reply, 403, {
+            error: 'invalid_credentials',
+            message: 'Aktuelles Passwort nicht korrekt.',
+            attemptsRemaining,
+          });
+        }
+        limiter.success(ip);
+
+        if (newPassword.length < MIN_PASSWORD_LENGTH) {
+          return apiError(reply, 400, {
+            error: 'password_too_short',
+            message: `Das neue Passwort braucht mindestens ${MIN_PASSWORD_LENGTH} Zeichen.`,
+          });
+        }
+        if (newPassword === currentPassword) {
+          return apiError(reply, 400, { error: 'password_unchanged', message: 'Das neue Passwort ist dasselbe wie das alte.' });
+        }
+
+        try {
+          await passwords.set(await hashPassword(newPassword));
+        } catch (err) {
+          req.log.error(err, 'Neues Passwort konnte nicht gespeichert werden');
+          return apiError(reply, 500, {
+            error: 'password_not_saved',
+            message: 'Neues Passwort konnte nicht gespeichert werden. Das alte gilt weiter.',
+          });
+        }
+        sessions.destroyAllExcept(req.session!.id);
+        req.log.info('Passwort geändert, andere Sitzungen abgemeldet');
+        return reply.code(204).send();
+      },
+    );
 
     priv.get('/api/weather', async (_req, reply) => {
       try {

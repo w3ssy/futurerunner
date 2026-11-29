@@ -39,7 +39,7 @@ docker build -t futurerunner .
 docker run -d --name futurerunner --env-file .env -e NODE_ENV=production -e TRUST_PROXY=1 -p 3000:3000 futurerunner
 ```
 
-Den Passwort-Hash kannst du auch im Container erzeugen: `docker run --rm -it futurerunner node scripts/hash-password.mjs`.
+Den Passwort-Hash kannst du auch im Container erzeugen: `docker run --rm -it futurerunner node scripts/hash-password.mjs`. Das `docker-compose.yml` hängt das Volume `futurerunner-data` unter `/data` ein, damit ein in der Oberfläche geändertes Passwort Neustarts und Updates übersteht.
 
 Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 
@@ -52,9 +52,10 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 ## Sicherheit
 
 - Es gibt genau einen Zugang. Das Passwort liegt nur als scrypt-Hash in `DASHBOARD_PASSWORD_HASH`, das Cookie-Geheimnis in `SESSION_SECRET`. Ohne beide Werte startet der Dienst nicht.
+- **Passwort ändern:** In der Kopfleiste unter „Passwort“. Das aktuelle Passwort ist Pflicht, das neue braucht mindestens 12 Zeichen. Der neue scrypt-Hash wird in `DATA_DIR/password.json` gespeichert (Standard `./data`, im Container `/data`, nur für den Besitzer lesbar) und hat ab dann Vorrang vor `DASHBOARD_PASSWORD_HASH`. Falsche Eingaben des aktuellen Passworts zählen auf die Login-Sperre. Nach der Änderung werden alle anderen Sitzungen abgemeldet. **Passwort vergessen:** `password.json` löschen und neu starten, dann gilt wieder `DASHBOARD_PASSWORD_HASH`.
 - Sitzungen werden serverseitig im Speicher gehalten, das Cookie ist signiert und hat die Flags `HttpOnly`, `SameSite=Lax` und in Produktion `Secure`. Nach `SESSION_TTL_HOURS` (Standard 12 h) läuft die Sitzung ab. Logout löscht sie serverseitig. **Ein Neustart des Dienstes meldet ab.**
 - Login-Sperre: Nach 5 Fehlversuchen innerhalb von 15 Minuten wird die IP 15 Minuten gesperrt. Zusätzlich gibt es eine globale Grenze von 50 Fehlversuchen. Wird sie erreicht, ist der Login für alle gesperrt, auch für dich. Das ist der Schutz gegen verteilte Angriffe. Alle Werte lassen sich in `.env` anpassen.
-- `/api/session`, `/api/weather`, `/api/news`, `/api/tv` und `/api/social` verlangen eine gültige Sitzung. Login und Logout lehnen fremde `Origin`-Header ab.
+- `/api/session`, `/api/weather`, `/api/news`, `/api/tv` und `/api/social` verlangen eine gültige Sitzung. Login, Logout und die Passwortänderung (`/api/password`, zusätzlich mit Sitzung) lehnen fremde `Origin`-Header ab.
 - Das Frontend-Bundle enthält keine Umgebungsvariablen und keine Daten, alles wird nach dem Login per API geladen. Dazu kommen CSP, `X-Frame-Options: DENY`, `no-store` für die API und `noindex`.
 - Die CSP erlaubt zusätzlich nur den YouTube-Player (`youtube-nocookie.com`, `youtube.com/iframe_api`). Die Referrer-Policy ist `strict-origin-when-cross-origin`, weil YouTube-Einbettungen ohne Referer nicht laufen. Dabei wird nur die Origin übertragen. Externe Links tragen weiterhin `noreferrer`.
 

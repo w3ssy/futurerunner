@@ -1,6 +1,8 @@
 node_modules
 dist
 .env
+# Laufzeitdaten (u. a. das in der Oberfläche geänderte Passwort als Hash)
+data/
 *.log
 design/.cache/
 # Quellbilder der 3D-Ebenen und 2D-Rohplatten (groß, nicht im Repo) – nur die aufbereiteten WebPs in src/assets werden versioniert

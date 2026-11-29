@@ -1,4 +1,7 @@
 import { test } from 'node:test';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { buildApp, SESSION_COOKIE } from './app.js';
 import { loadConfig } from './config.js';
@@ -55,6 +58,7 @@ interface Harness {
   clock: { t: number };
   upstream: { ok: boolean; calls: number };
   hn: { ok: boolean; calls: number; refreshes: number };
+  dataDir: string;
 }
 
 async function setup(env: Record<string, string> = {}): Promise<Harness> {
@@ -85,11 +89,12 @@ async function setup(env: Record<string, string> = {}): Promise<Harness> {
     HN_API_URL: 'https://hn.test/v0',
     LL2_API_URL: 'https://ll.test/2.3.0',
     HN_ITEMS: '10',
+    DATA_DIR: mkdtempSync(join(tmpdir(), 'fr-test-')),
     ...env,
   });
   config.login.failureDelayMs = 0;
   const app = await buildApp(config, { fetchImpl, now: () => clock.t, logger: false });
-  return { app, clock, upstream, hn };
+  return { app, clock, upstream, hn, dataDir: config.dataDir };
 }
 
 async function login(app: Harness['app'], password = PASSWORD, headers: Record<string, string> = {}) {
@@ -417,4 +422,70 @@ test('Orbit TV: Programm nur mit Sitzung, Konfiguration geprüft', async () => {
 
 test('Konfiguration verweigert Start ohne Geheimnisse', () => {
   assert.throws(() => loadConfig({}), /DASHBOARD_PASSWORD_HASH fehlt[\s\S]*SESSION_SECRET/);
+});
+
+function changePassword(app: Harness['app'], cookie: string, currentPassword: string, newPassword: string, headers: Record<string, string> = {}) {
+  return app.inject({ method: 'POST', url: '/api/password', payload: { currentPassword, newPassword }, headers: { cookie, ...headers } });
+}
+
+test('Passwort ändern: neues gilt sofort, altes nicht mehr, andere Sitzungen abgemeldet', async () => {
+  const { app, dataDir } = await setup();
+  const cookie = sessionCookie(await login(app));
+  const other = sessionCookie(await login(app));
+
+  const res = await changePassword(app, cookie, PASSWORD, 'ganz-neues-passwort-42');
+  assert.equal(res.statusCode, 204);
+
+  assert.equal((await app.inject({ url: '/api/session', headers: { cookie } })).statusCode, 200, 'eigene Sitzung bleibt');
+  assert.equal((await app.inject({ url: '/api/session', headers: { cookie: other } })).statusCode, 401, 'andere Sitzung abgemeldet');
+  assert.equal((await login(app)).statusCode, 401, 'altes Passwort gilt nicht mehr');
+  assert.equal((await login(app, 'ganz-neues-passwort-42')).statusCode, 200);
+
+  const file = join(dataDir, 'password.json');
+  const stored = JSON.parse(readFileSync(file, 'utf8'));
+  assert.match(stored.hash, /^scrypt:/);
+  assert.ok(!readFileSync(file, 'utf8').includes('ganz-neues-passwort-42'), 'kein Klartext auf der Platte');
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o077, 0, 'nur für den Besitzer lesbar');
+});
+
+test('Passwort ändern: übersteht einen Neustart (Datei hat Vorrang vor der Umgebung)', async () => {
+  const first = await setup();
+  const cookie = sessionCookie(await login(first.app));
+  assert.equal((await changePassword(first.app, cookie, PASSWORD, 'nach-dem-neustart-1')).statusCode, 204);
+
+  const second = await setup({ DATA_DIR: first.dataDir });
+  assert.equal((await login(second.app)).statusCode, 401);
+  assert.equal((await login(second.app, 'nach-dem-neustart-1')).statusCode, 200);
+});
+
+test('Passwort ändern: falsches aktuelles Passwort → 403 und zählt auf die Sperre', async () => {
+  const { app } = await setup();
+  const cookie = sessionCookie(await login(app));
+  const bad = await changePassword(app, cookie, 'falsch', 'ganz-neues-passwort-42');
+  assert.equal(bad.statusCode, 403);
+  assert.equal(bad.json().error, 'invalid_credentials');
+  assert.equal(bad.json().attemptsRemaining, 4);
+  for (let i = 0; i < 4; i++) await changePassword(app, cookie, 'falsch', 'ganz-neues-passwort-42');
+  assert.equal((await changePassword(app, cookie, PASSWORD, 'ganz-neues-passwort-42')).statusCode, 429);
+  assert.equal((await login(app)).statusCode, 429, 'Sperre gilt auch für den Login');
+});
+
+test('Passwort ändern: Regeln, Sitzungspflicht, Herkunft', async () => {
+  const { app } = await setup();
+  assert.equal((await changePassword(app, '', PASSWORD, 'ganz-neues-passwort-42')).statusCode, 401);
+  const cookie = sessionCookie(await login(app));
+  const short = await changePassword(app, cookie, PASSWORD, 'kurz');
+  assert.equal(short.statusCode, 400);
+  assert.equal(short.json().error, 'password_too_short');
+  assert.equal((await changePassword(app, cookie, PASSWORD, PASSWORD)).json().error, 'password_unchanged');
+  const foreign = await changePassword(app, cookie, PASSWORD, 'ganz-neues-passwort-42', { origin: 'https://evil.example' });
+  assert.equal(foreign.statusCode, 403);
+  assert.equal(foreign.json().error, 'forbidden');
+  assert.equal((await login(app)).statusCode, 200, 'Passwort unverändert');
+});
+
+test('Passwort-Datei beschädigt → Start mit klarer Meldung', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fr-test-'));
+  writeFileSync(join(dir, 'password.json'), '{"hash":"kaputt"}');
+  await assert.rejects(() => setup({ DATA_DIR: dir }), /beschädigt/);
 });

@@ -10,7 +10,8 @@ import { KoelnTicker } from './KoelnTicker';
 import { NewsFeed } from './NewsFeed';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
-import { PowerIcon, SunMoonIcon } from './Icons';
+import { KeyIcon, PowerIcon, SunMoonIcon } from './Icons';
+import { PasswordDialog } from './PasswordDialog';
 import markImg from '../assets/design/futurerunner-mark.svg';
 
 interface Props {
@@ -44,6 +45,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
   const flights = usePolling(api.flights, FLIGHTS_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
   const snow = snowState(weather.data);
@@ -96,6 +98,11 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             </span>
           </button>
           <span className="bar-sep" aria-hidden="true" />
+          <button type="button" className="bar-btn" onClick={() => setPasswordOpen(true)} aria-haspopup="dialog">
+            <KeyIcon />
+            <span>Passwort</span>
+          </button>
+          <span className="bar-sep" aria-hidden="true" />
           <button type="button" className="bar-btn" onClick={logout} disabled={loggingOut}>
             <PowerIcon />
             <span>{loggingOut ? 'Abmelden …' : 'Abmelden'}</span>
@@ -142,6 +149,8 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       <footer className="bar bar--bottom">
         <SignalStrip data={social.data} error={social.error} />
       </footer>
+
+      <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </div>
   );
 }

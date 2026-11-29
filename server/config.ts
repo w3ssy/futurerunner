@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { isValidPasswordHash } from './password.js';
 
 export interface AppConfig {
@@ -5,6 +6,8 @@ export interface AppConfig {
   host: string;
   port: number;
   passwordHash: string;
+  /** Verzeichnis für Laufzeitdaten (u. a. das in der Oberfläche geänderte Passwort). */
+  dataDir: string;
   sessionSecret: string;
   sessionTtlMs: number;
   cookieSecure: boolean;
@@ -142,6 +145,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     host: env.HOST?.trim() || '0.0.0.0',
     port: num(env.PORT, 3000, problems, 'PORT', 1),
     passwordHash,
+    dataDir: resolve(env.DATA_DIR?.trim() || 'data'),
     sessionSecret,
     sessionTtlMs: num(env.SESSION_TTL_HOURS, 12, problems, 'SESSION_TTL_HOURS', 0.01) * 3_600_000,
     cookieSecure: bool(env.COOKIE_SECURE, isProduction),

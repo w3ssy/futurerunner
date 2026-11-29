@@ -147,6 +147,16 @@ export function PowerIcon(props: IconProps) {
   );
 }
 
+export function KeyIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="8" cy="12" r="3.6" />
+      <path d="M11.6 12H21" />
+      <path d="M17.5 12v3.2M20.6 12v2.4" />
+    </Svg>
+  );
+}
+
 export function SunMoonIcon({ mode, ...props }: IconProps & { mode: 'day' | 'night' }) {
   return mode === 'day' ? (
     <Svg {...props}>
