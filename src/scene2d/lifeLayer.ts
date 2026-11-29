@@ -1,14 +1,17 @@
 import type { Flight } from '../../shared/types';
 import type { EventState } from '../world/calendar';
 import { META, railTopAt } from './assets';
+import { createGulls, createSteam, type WildlifeEnv } from './wildlife';
+import { createBillboard } from './billboard';
 
 /**
  * Lebendige 2D-Effekt- und Stadtleben-Ebene mit echter Zonen-Verdeckung über mask.webp:
  *  - Pass 1 (Himmel, hinter Dom & Skyline): echte OpenSky-Flugzeuge + Feuerwerk
  *  - Pass 2 (Mittelgrund, hinter Geländer & Deutz-Haus): Hochbahn-Zug, Brückenzug,
- *    Rheinschiff + Wasserspiegelung, ferner Regen/Schnee, Wasserspritzer
+ *    Rheinschiff + Wasserspiegelung, Werbebildschirm, Möwen, Dampffahnen, ferner Regen/Schnee, Wasserspritzer
  *  - Pass 3 (Vordergrund): Dachbaken, lebendige Skyline-Fenster, naher Regen/Schnee,
- *    Promenaden-Spritzer, Karneval-Konfetti, warmes Weihnachts-Geländerlicht
+ *    Promenaden-Spritzer, Karneval-Konfetti, warmes Weihnachts-Geländerlicht,
+ *    Dampf vom Deutz-Dach, seltene nahe Möwe
  */
 
 export interface LifeFrameInput {
@@ -36,6 +39,8 @@ export interface LifeFrameInput {
   /** Wind: seitliche Komponente (-1..+1) und Stärke (0..1) */
   windX: number;
   windStrength: number;
+  /** Lufttemperatur in °C (für Dampffahnen); null = unbekannt */
+  temperature: number | null;
   flights: Flight[] | null;
   event: EventState;
   onFireworkFlash?: (xPct: number, yPct: number, waterX: number) => void;
@@ -490,6 +495,12 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
   const boat: BoatState = { active: false, dir: 1, x: -160, y: META.waterTop + 44, speed: 22, len: 165, cooldown: 6.0 };
   const cat: CatState = { mode: 'walk', dir: -1, x: 1465, walkPhase: 0, sitPhase: 0, timer: 0, stopX: 960, stopsLeft: 0, afterStand: 'sit' };
 
+  // Möwen & Dampffahnen (src/scene2d/wildlife.ts)
+  const gulls = createGulls();
+  const steam = createSteam();
+  // Werbebildschirm am Hochhaus links vom Dom (src/scene2d/billboard.ts)
+  const billboard = createBillboard();
+
   // Feuerwerk
   let fwList: FwParticle[] = [];
   let fwDebt = 0;
@@ -565,6 +576,46 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     const ox = (curW - W * s) * posX;
     const oy = (curH - H * s) * posY;
     return { s, ox, oy };
+  }
+
+  /**
+   * Nebel auch über die Mittelgrund-Effekte legen (Werbebildschirm, Schiff, Bahn, Möwen …),
+   * sonst stünden sie scharf vor der im Shader vernebelten Skyline. Gleiche Höhenverteilung
+   * und Tageszeit-Farbe wie Abschnitt 5 in glRenderer.ts (ohne die ziehenden Schwaden,
+   * dafür mit deren Mittelwert). Wirkt per source-atop nur auf bereits Gezeichnetes.
+   */
+  function applyMidFog(c: CanvasRenderingContext2D, fog: number, night: number) {
+    if (fog <= 0.01) return;
+    const smooth = (e0: number, e1: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    // Nebelfarbe wie im Shader: Tag → Morgen → Abend → Nacht
+    const stops: [number, [number, number, number]][] = [
+      [0, [0.76, 0.81, 0.86]],
+      [0.45, [0.74, 0.78, 0.83]],
+      [0.72, [0.4, 0.42, 0.5]],
+      [1, [0.12, 0.18, 0.24]],
+    ];
+    let k = 0;
+    while (k < stops.length - 2 && night > stops[k + 1][0]) k++;
+    const [n0, c0] = stops[k];
+    const [n1, c1] = stops[k + 1];
+    const u = Math.max(0, Math.min(1, (night - n0) / (n1 - n0)));
+    const rgb = c0.map((v, i) => Math.round((v + (c1[i] - v) * u) * 255));
+    const g = c.createLinearGradient(0, 0, 0, H);
+    for (let i = 0; i <= 20; i++) {
+      const y = i / 20;
+      const river = smooth(0.12, 0.58, y) * (1 - smooth(0.62, 0.95, y));
+      const veil = smooth(0, 0.65, y) * 0.45;
+      const amt = Math.min(0.84, (river * 0.85 + veil) * 0.8 * fog);
+      g.addColorStop(y, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${amt.toFixed(3)})`);
+    }
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = g;
+    c.fillRect(-40, -40, W + 80, H + 80);
+    c.restore();
   }
 
   function applyMask(target: CanvasRenderingContext2D, mask: HTMLCanvasElement | null, ox: number, oy: number, s: number) {
@@ -1426,7 +1477,8 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     if (deutzFade <= 0.01) return;
 
     const sc = catScaleAt(cat.x);
-    const y = railTopAt(Math.max(0, Math.min(1536, cat.x))) + 4 * sc;
+    // +7 px: Pfoten sitzen auf dem Handlauf statt knapp darüber zu schweben
+    const y = railTopAt(Math.max(0, Math.min(1536, cat.x))) + 7 * sc;
     // Handlauf-Steigung an dieser Stelle (leicht ansteigend nach rechts)
     const yL = railTopAt(Math.max(0, cat.x - 16));
     const yR = railTopAt(Math.min(1536, cat.x + 16));
@@ -1544,6 +1596,20 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       if (input.event.fireworks > 0 || fwList.length > 0) {
         updateFireworks(input.dt, input.event.fireworks, input.onFireworkFlash);
       }
+      const wild: WildlifeEnv = {
+        t: input.t,
+        dt: input.dt,
+        night: input.night,
+        rain: input.rain,
+        snow: input.snow,
+        fog: input.fog,
+        windX: input.windX,
+        windStrength: input.windStrength,
+        temperature: input.temperature,
+      };
+      gulls.update(wild);
+      steam.update(wild);
+      billboard.update(wild);
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, curW, curH);
@@ -1563,10 +1629,11 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       }
 
       // ── Pass 2a: Wasserspiegelungen (Feuerwerk + Brückenzug im Rhein via waterMask) ──
-      if (fwList.length > 0 || (bridgeTrain.active && input.night >= 0.2)) {
+      if (fwList.length > 0 || (bridgeTrain.active && input.night >= 0.2) || (billboard.active() && input.night >= 0.2)) {
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.clearRect(0, 0, curW, curH);
         sctx.setTransform(s, 0, 0, s, ox, oy);
+        billboard.drawWater(sctx, wild);
         drawFireworksWater(sctx, input.t);
         drawBridgeTrainWater(sctx, input.night, input.t);
         applyMask(sctx, waterMask, ox, oy, s);
@@ -1581,15 +1648,21 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
         input.rain > 0.01 ||
         input.snow > 0.01 ||
         input.event.confetti > 0.01 ||
+        billboard.active() ||
+        gulls.hasMid() ||
+        steam.hasMid() ||
         splashes.some((p) => p.onWater);
 
       if (hasMidFx) {
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.clearRect(0, 0, curW, curH);
         sctx.setTransform(s, 0, 0, s, ox, oy);
+        billboard.drawMid(sctx, wild);
+        steam.drawMid(sctx, wild);
         drawMonorail(sctx, input.night);
         drawBridgeTrain(sctx, input.night);
         drawRhineBoat(sctx, input.night, input.t);
+        gulls.drawMid(sctx, wild);
         if (input.rain > 0.01) {
           drawSplashes(sctx, true);
           updateAndDrawRain(sctx, input.dt, input.rain, input.windX, input.windStrength, false);
@@ -1600,6 +1673,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
         if (input.event.confetti > 0.01) {
           updateAndDrawConfetti(sctx, input.dt, input.event.confetti, input.windX, false);
         }
+        applyMidFog(sctx, input.fog, input.night);
         applyMask(sctx, notFgMask, ox, oy, s);
         ctx.drawImage(scratch, 0, 0);
       }
@@ -1608,7 +1682,9 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       ctx.setTransform(s, 0, 0, s, ox, oy);
       drawBeaconsAndWindows(ctx, input.t, input.night);
       drawGarlands(ctx, input.t, input.event.garlands, input.night);
+      steam.drawNear(ctx, wild);
       drawCat(ctx, input.night);
+      gulls.drawNear(ctx, wild);
       if (input.rain > 0.01) {
         drawSplashes(ctx, false);
         updateAndDrawRain(ctx, input.dt, input.rain, input.windX, input.windStrength, true);

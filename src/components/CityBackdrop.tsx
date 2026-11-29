@@ -19,6 +19,7 @@ interface Props {
   flow: number;
   windSpeed?: number;
   windDirection?: number;
+  temperature?: number | null;
   rhineLevelCm?: number | null;
   flights: FlightsPayload | null;
 }
@@ -34,6 +35,7 @@ export function CityBackdrop(props: Props) {
       flow={props.flow}
       windSpeed={props.windSpeed}
       windDirection={props.windDirection}
+      temperature={props.temperature}
       flights={props.flights}
     />
   );

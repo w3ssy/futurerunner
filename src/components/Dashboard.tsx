@@ -122,6 +122,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
               flow={flow}
               windSpeed={weather.data?.current.windSpeed}
               windDirection={weather.data?.current.windDirection}
+              temperature={weather.data?.current.temperature ?? null}
               rhineLevelCm={rhine.data?.levelCm ?? null}
               flights={flights.data}
             />

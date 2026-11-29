@@ -19,6 +19,8 @@ export interface LivingSceneProps {
   windSpeed?: number;
   /** Windrichtung in Grad meteorologisch (woher der Wind weht). */
   windDirection?: number;
+  /** Lufttemperatur in °C (Dampffahnen auf den Dächern bei Kälte). */
+  temperature?: number | null;
   /** Echte Flugzeuge über Köln (optional). */
   flights?: FlightsPayload | null;
   /** Zeitraffer beim Laden erlauben. */
@@ -78,6 +80,7 @@ export function LivingScene({
   flow = 1,
   windSpeed,
   windDirection,
+  temperature = null,
   flights = null,
   intro: allowIntro = true,
   batMode: batModeProp,
@@ -141,6 +144,7 @@ export function LivingScene({
     flow,
     windX,
     windStrength,
+    temperature,
     flights: demoFlightsMode ? demoFlights2d() : flights?.flights ?? null,
     event: cityEvent,
     fadeMs,
@@ -155,6 +159,7 @@ export function LivingScene({
     flow,
     windX,
     windStrength,
+    temperature,
     flights: demoFlightsMode ? (latestRef.current.flights ?? demoFlights2d()) : flights?.flights ?? null,
     event: cityEvent,
     fadeMs,
@@ -420,6 +425,7 @@ export function LivingScene({
           batMode: cur.batMode,
           windX: smooth.windX,
           windStrength: smooth.windStrength,
+          temperature: cur.temperature,
           flights: cur.flights,
           event: cur.event,
           onFireworkFlash,
