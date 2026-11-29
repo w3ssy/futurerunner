@@ -1,5 +1,14 @@
 import type { SceneTime } from '../scene';
 import { META } from './assets';
+import NEON_MAP_URL from '../assets/scene2d/neon.webp';
+
+/** Ausschnitt der Neon-Maske im Basisbild (scripts/build-neon.py), Fallback = Schild-Rechteck ohne Rand */
+const NEON_TEX = ((META.neon as { tex?: [number, number, number, number] }).tex ?? META.neon.rect) as [
+  number,
+  number,
+  number,
+  number,
+];
 
 /**
  * Gestochen scharfer WebGL2-2D-Compositor für die Living-2D-Szene:
@@ -69,6 +78,8 @@ uniform float uNeon;
 uniform float uFlicker;
 uniform vec4 uNeonRect;
 uniform vec4 uNeonGlow;
+uniform sampler2D uNeonMap;
+uniform vec4 uNeonTex; // x, y, w, h (px) des Neon-Maskenausschnitts
 uniform float uFlash;
 uniform vec4 uFlashSpot;
 uniform vec3 uWaterGlow;
@@ -252,18 +263,47 @@ void main() {
     col = screenBlend(col, vec3(1.0, 0.78, 0.48) * refl * 0.32);
   }
 
-  // ── 8. DEUTZ Neonschild: ruhiges Atmen + seltener Röhrenaussetzer ──
-  if (mFg > 0.2 && uNeon > 0.01) {
+  // ── 8. DEUTZ Neonschild: glühende Röhren, Atmen + seltener Röhrenaussetzer ──
+  // uNeonMap: R = Röhrenkern, G = enge Aura, B = weiter Schein (aus nacht-klar extrahiert).
+  // Alles hängt an dieser weich auslaufenden Maske, daher gibt es keine Rechteckkante.
+  if (uNeon > 0.01 || uFlicker > 0.005) {
+    float nOn = uNeon * (1.0 - uFlicker);
+    float fgSoft = mix(0.35, 1.0, smoothstep(0.1, 0.6, mFg));
+
+    // Breiter, warmer Wandschein (elliptisch, läuft bei r = 0.8 auf null aus)
     float r = length((px - uNeonGlow.xy) / uNeonGlow.zw);
-    if (r < 0.8) {
+    if (r < 0.8 && nOn > 0.005) {
       vec4 c = r < 0.52
-        ? mix(vec4(1.0, 0.59, 0.16, 0.34), vec4(1.0, 0.47, 0.08, 0.1), r / 0.52)
-        : mix(vec4(1.0, 0.47, 0.08, 0.1), vec4(1.0, 0.47, 0.08, 0.0), (r - 0.52) / 0.28);
-      col = screenBlend(col, c.rgb * c.a * uNeon);
+        ? mix(vec4(1.0, 0.5, 0.12, 0.26), vec4(1.0, 0.4, 0.06, 0.08), r / 0.52)
+        : mix(vec4(1.0, 0.4, 0.06, 0.08), vec4(1.0, 0.4, 0.06, 0.0), (r - 0.52) / 0.28);
+      col = screenBlend(col, c.rgb * c.a * nOn * fgSoft);
     }
-    vec2 q = px - uNeonRect.xy;
-    if (uFlicker > 0.005 && q.x > 0.0 && q.y > 0.0 && q.x < uNeonRect.z && q.y < uNeonRect.w) {
-      col *= mix(vec3(1.0), vec3(14.0, 8.0, 3.0) / 255.0, 0.78 * uFlicker);
+
+    vec2 nq = (px - uNeonTex.xy) / uNeonTex.zw;
+    if (nq.x > 0.0 && nq.y > 0.0 && nq.x < 1.0 && nq.y < 1.0) {
+      vec3 nm = texture(uNeonMap, nq).rgb;
+
+      // Aussetzer: Röhren werden zu dunklem Glas, das eingebrannte Licht an der Wand
+      // verschwindet nur dort, wo es auch leuchtet
+      if (uFlicker > 0.005) {
+        float l = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 glass = vec3(0.085, 0.07, 0.065) + vec3(l) * 0.12;
+        col = mix(col, glass, clamp(uFlicker * nm.r * 1.1, 0.0, 1.0));
+        col *= 1.0 - uFlicker * clamp(nm.g * 0.55 + nm.b * 0.5, 0.0, 0.85);
+      }
+
+      if (nOn > 0.005) {
+        // Leises Netzbrummen der Röhren
+        float buzz = 0.965 + 0.035 * noise(vec2(uTime * 23.0, 3.7));
+        float k = nOn * buzz;
+        // Fast weißer, überstrahlter Kern …
+        vec3 hot = vec3(1.0, 0.9, 0.72);
+        col = mix(col, max(col, hot), clamp(nm.r * 0.75 * k, 0.0, 1.0));
+        // … satter Orange-Saum direkt um die Röhre und ein weicher, roter Bloom
+        vec3 glow = vec3(1.0, 0.5, 0.1) * pow(nm.g, 1.3) * 0.62
+                  + vec3(1.0, 0.3, 0.05) * nm.b * 0.42;
+        col = screenBlend(col, glow * k * fgSoft);
+      }
     }
   }
 
@@ -342,6 +382,16 @@ export function createGlRenderer(canvas: HTMLCanvasElement): GlSceneRenderer | n
   const texA = makeTexture(gl, 0, true);
   const texB = makeTexture(gl, 1, true);
   const texMask = makeTexture(gl, 2, false);
+  // Neon-Maske: 1×1 schwarz, bis das Bild geladen ist (dann ohne Effekt)
+  const texNeon = makeTexture(gl, 3, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  let disposed = false;
+  const neonImg = new Image();
+  neonImg.decoding = 'async';
+  neonImg.onload = () => {
+    if (!disposed) upload(3, texNeon, neonImg, false);
+  };
+  neonImg.src = NEON_MAP_URL;
 
   const u = (name: string) => gl.getUniformLocation(prog, name);
   const loc = {
@@ -365,6 +415,8 @@ export function createGlRenderer(canvas: HTMLCanvasElement): GlSceneRenderer | n
     uFlicker: u('uFlicker'),
     uNeonRect: u('uNeonRect'),
     uNeonGlow: u('uNeonGlow'),
+    uNeonMap: u('uNeonMap'),
+    uNeonTex: u('uNeonTex'),
     uFlash: u('uFlash'),
     uFlashSpot: u('uFlashSpot'),
     uWaterGlow: u('uWaterGlow'),
@@ -377,6 +429,8 @@ export function createGlRenderer(canvas: HTMLCanvasElement): GlSceneRenderer | n
   gl.uniform2f(loc.uImg, META.width, META.height);
   gl.uniform4f(loc.uNeonRect, ...META.neon.rect);
   gl.uniform4f(loc.uNeonGlow, ...META.neon.glow);
+  gl.uniform1i(loc.uNeonMap, 3);
+  gl.uniform4f(loc.uNeonTex, ...NEON_TEX);
   gl.uniform2f(loc.uWaterBand, META.waterTop, META.waterBottom);
 
   function upload(unit: number, tex: WebGLTexture, img: HTMLImageElement, mipmaps: boolean) {
@@ -433,6 +487,9 @@ export function createGlRenderer(canvas: HTMLCanvasElement): GlSceneRenderer | n
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
     dispose() {
+      disposed = true;
+      neonImg.onload = null;
+      gl.deleteTexture(texNeon);
       gl.deleteTexture(texA);
       gl.deleteTexture(texB);
       gl.deleteTexture(texMask);

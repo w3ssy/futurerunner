@@ -121,7 +121,7 @@ def chroma_extract(img: Image.Image, y0_f: float, y1_f: float, max_w: int, green
 
 def build_bridge_lattice():
     """
-    Extrahiert die dunklen Stahlstreben der Hohenzollernbrücke im Fahrbahnband (x=700..1620, y=560..635)
+    Extrahiert die dunklen Stahlstreben der Hohenzollernbrücke im Fahrbahnband (x=700..1620, y=568..642)
     aus tag-klar.webp, sodass der Brückenzug realistisch HINTER dem Stahlfachwerk durchfährt.
     """
     tag_p = ROOT / 'src' / 'assets' / 'scene2d' / 'tag-klar.webp'
@@ -129,8 +129,8 @@ def build_bridge_lattice():
         return
     tag = np.asarray(Image.open(tag_p).convert('RGB'), dtype=np.float32)
     h, w, _ = tag.shape
-    # Fahrbahn-Streifen der Hohenzollernbrücke (x 700..1620, y 568..624)
-    x0, x1, y0, y1 = 700, 1620, 568, 624
+    # Fahrbahn-Streifen der Hohenzollernbrücke (x 700..1620, y 568..642 – deckt auch die linke Neigung bis y=626 ab)
+    x0, x1, y0, y1 = 700, 1620, 568, 642
     sub = tag[y0:y1, x0:x1]
     lum = sub.mean(axis=2)
     # Dunkle Stahlstreben & Bögen vor dem helleren Himmel/Dom/Fluss dahinter:

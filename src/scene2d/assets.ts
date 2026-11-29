@@ -5,6 +5,9 @@ import bridgeTrainUrl from '../assets/scene2d/sprites/bridge-train.webp';
 import rhineBoatUrl from '../assets/scene2d/sprites/rhine-boat.webp';
 import airplaneUrl from '../assets/scene2d/sprites/airplane.webp';
 import bridgeLatticeUrl from '../assets/scene2d/sprites/bridge-lattice.webp';
+import catWalkUrl from '../assets/scene2d/sprites/cat-walk.webp';
+import catStandUrl from '../assets/scene2d/sprites/cat-stand.webp';
+import catSitUrl from '../assets/scene2d/sprites/cat-sit.webp';
 import type { SceneTime, SceneWeather } from '../scene';
 
 export interface Scene2dMeta {
@@ -27,6 +30,9 @@ export const SPRITE_URLS = {
   rhineBoat: rhineBoatUrl,
   airplane: airplaneUrl,
   bridgeLattice: bridgeLatticeUrl,
+  catWalk: catWalkUrl,
+  catStand: catStandUrl,
+  catSit: catSitUrl,
 } as const;
 
 export type PlateState = 'klar' | 'nass' | 'schnee';

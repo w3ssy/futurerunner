@@ -23,6 +23,8 @@ export interface LivingSceneProps {
   flights?: FlightsPayload | null;
   /** Zeitraffer beim Laden erlauben. */
   intro?: boolean;
+  /** Batman-Suchscheinwerfer am Nachthimmel ('auto' = gelegentlich nachts, 'on' = immer nachts, 'off' = aus). */
+  batMode?: 'auto' | 'on' | 'off';
 }
 
 const FADE_MS = 2400;
@@ -78,7 +80,11 @@ export function LivingScene({
   windDirection,
   flights = null,
   intro: allowIntro = true,
+  batMode: batModeProp,
 }: LivingSceneProps) {
+  const batQuery = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('bat') : null;
+  const batMode: 'auto' | 'on' | 'off' =
+    batQuery === '1' || batQuery === 'on' ? 'on' : batQuery === '0' || batQuery === 'off' ? 'off' : (batModeProp ?? 'auto');
   const forced = sceneOverride();
   const liveTime = forced?.time ?? time ?? timeOfDay(Date.now(), null, null);
   const liveWeather = forced?.weather ?? weather;
@@ -138,6 +144,7 @@ export function LivingScene({
     flights: demoFlightsMode ? demoFlights2d() : flights?.flights ?? null,
     event: cityEvent,
     fadeMs,
+    batMode,
   });
   latestRef.current = {
     sceneTime,
@@ -151,6 +158,7 @@ export function LivingScene({
     flights: demoFlightsMode ? (latestRef.current.flights ?? demoFlights2d()) : flights?.flights ?? null,
     event: cityEvent,
     fadeMs,
+    batMode,
   };
 
   // Aktuelle Überblendung A → B
@@ -218,16 +226,19 @@ export function LivingScene({
         if (!cancelled) setGlFailed(true);
       });
 
-    // Fotorealistische Fahrzeug-Sprites + Brückenfachwerk asynchron nachladen (~99 KB gesamt)
+    // Fotorealistische Fahrzeug- & Katzen-Sprites + Brückenfachwerk asynchron nachladen
     Promise.all([
       loadImage(SPRITE_URLS.monorail),
       loadImage(SPRITE_URLS.bridgeTrain),
       loadImage(SPRITE_URLS.rhineBoat),
       loadImage(SPRITE_URLS.airplane),
       loadImage(SPRITE_URLS.bridgeLattice),
+      loadImage(SPRITE_URLS.catWalk),
+      loadImage(SPRITE_URLS.catStand),
+      loadImage(SPRITE_URLS.catSit),
     ])
-      .then(([monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice]) => {
-        if (!cancelled) life.setSprites({ monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice });
+      .then(([monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice, catWalk, catStand, catSit]) => {
+        if (!cancelled) life.setSprites({ monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice, catWalk, catStand, catSit });
       })
       .catch(() => undefined);
 
@@ -404,6 +415,9 @@ export function LivingScene({
           rain: rainNow,
           snow: smooth.snow,
           contrails: smooth.contrails,
+          clouds: smooth.clouds,
+          fog: smooth.fog,
+          batMode: cur.batMode,
           windX: smooth.windX,
           windStrength: smooth.windStrength,
           flights: cur.flights,

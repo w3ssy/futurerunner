@@ -16,6 +16,7 @@ function Preview() {
   const [weather, setWeather] = useState<SceneWeather>(forced?.weather ?? 'klar');
   const [windSpeed, setWindSpeed] = useState<number>(Number(q.get('wind') ?? 18));
   const [showFlights, setShowFlights] = useState(true);
+  const [batMode, setBatMode] = useState<'auto' | 'on' | 'off'>('on');
 
   const btn = (active: boolean): React.CSSProperties => ({
     padding: '5px 10px',
@@ -42,6 +43,7 @@ function Preview() {
         windDirection={240}
         flights={showFlights ? { source: 'Demo', flights: demoFlights2d(), pollSeconds: 60, fetchedAt: new Date().toISOString(), stale: false, staleReason: null } : null}
         intro={false}
+        batMode={batMode}
       />
       <div
         style={{
@@ -78,6 +80,9 @@ function Preview() {
         </label>
         <button type="button" style={btn(showFlights)} onClick={() => setShowFlights((v) => !v)}>
           Flüge
+        </button>
+        <button type="button" style={btn(batMode !== 'off')} onClick={() => setBatMode((m) => (m === 'on' ? 'off' : 'on'))}>
+          Bat-Signal
         </button>
       </div>
     </div>

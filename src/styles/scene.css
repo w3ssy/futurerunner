@@ -136,9 +136,10 @@
   mix-blend-mode: screen;
   animation: neon-breathe 5.5s ease-in-out infinite alternate;
 }
+/* Aussetzer: weich auslaufend abdunkeln, damit kein harter Kasten um das Schild entsteht */
 .fx-neon::after {
-  inset: 0;
-  background: rgba(14, 8, 3, 0.78);
+  inset: -18% -45%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(14, 8, 3, 0.8) 55%, rgba(14, 8, 3, 0.35) 75%, transparent 100%);
   mix-blend-mode: multiply;
   opacity: 0;
   animation: neon-flicker 29s steps(1, end) infinite 6s;

@@ -274,24 +274,24 @@ def detect_metadata(nacht: np.ndarray, sky_f: np.ndarray, water_f: np.ndarray, f
         if not any(abs(l['x'] - cx) < 18 and abs(l['y'] - cy) < 18 for l in lights):
             lights.append({'x': cx, 'y': cy, 'kind': 'red'})
 
-    # Hochbahn-Strecke: exakt auf der Oberkante der Trasse (von rechts hinter Deutz
-    # bis in die enge Linkskurve – endet sauber oben an der Biegung, nie an der Unterseite!)
+    # Hochbahn-Strecke: exakt auf der Oberkante der Betontrasse (auf 10px-Raster gemessen)
     monorail = [
-        [1675, 294, 1.08],
-        [1590, 314, 1.00],
-        [1495, 338, 0.90],
-        [1405, 362, 0.80],
-        [1332, 384, 0.70],
-        [1284, 400, 0.58],
-        [1264, 410, 0.48],
+        [1665, 294, 1.04],
+        [1600, 312, 0.98],
+        [1520, 334, 0.91],
+        [1440, 354, 0.84],
+        [1365, 373, 0.77],
+        [1305, 391, 0.69],
+        [1272, 406, 0.60],
+        [1258, 422, 0.50],
     ]
 
-    # Hohenzollernbrücke: Fahrbahnebene (für dezente vorbeiziehende Zuglichter)
+    # Hohenzollernbrücke: exakt gemessene Schienen-Oberkante (rechts y=606, links y=626)
     bridge = {
         'x0': 710,
         'x1': 1618,
-        'y0': 616,
-        'y1': 602,
+        'y0': 626,
+        'y1': 606,
     }
 
     # 2. DEUTZ Neonschild-Box exakt aus nacht-klar messen (x > 0.88*w, y in 0.18..0.60*h)

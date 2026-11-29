@@ -27,6 +27,12 @@ export interface LifeFrameInput {
   snow: number;
   /** 0–1 Kondensstreifen (klar + nicht Nacht) */
   contrails: number;
+  /** 0–1 dynamische Bewölkung (für Bat-Signal-Strahl) */
+  clouds: number;
+  /** 0–1 Nebel/Dunst */
+  fog: number;
+  /** Optionales Erzwingen des Batman-Suchscheinwerfers ('auto' | 'on' | 'off'). */
+  batMode?: 'auto' | 'on' | 'off';
   /** Wind: seitliche Komponente (-1..+1) und Stärke (0..1) */
   windX: number;
   windStrength: number;
@@ -90,6 +96,18 @@ interface BoatState {
   cooldown: number;
 }
 
+interface CatState {
+  mode: 'hidden' | 'walk' | 'stand' | 'sit';
+  dir: 1 | -1;
+  x: number;
+  walkPhase: number;
+  sitPhase: number;
+  timer: number;
+  stopX: number | null;
+  stopsLeft: number;
+  afterStand: 'sit' | 'walk';
+}
+
 interface FwParticle {
   x: number;
   y: number;
@@ -148,33 +166,79 @@ function makeSeeded(seed = 1337) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-/** Samplen entlang des Hochbahn-Splines (u ∈ [0, 1], 0 = rechts hinter Deutz, 1 = Kurve links). */
-function sampleMonorail(u: number): { x: number; y: number; scale: number; angle: number } {
+interface MonoSample {
+  s: number;
+  x: number;
+  y: number;
+  scale: number;
+  angle: number;
+}
+
+/** Bogenlängen-Tabelle des Hochbahn-Splines (echte Pixeldistanz ab rechts hinter Deutz). */
+const MONO_LUT: MonoSample[] = (() => {
   const pts = META.monorail;
   const maxIdx = pts.length - 1;
-  const clamped = Math.max(0, Math.min(1, u));
-  const f = clamped * maxIdx;
-  const i = Math.min(maxIdx - 1, Math.floor(f));
-  const t = f - i;
-  const p0 = pts[Math.max(0, i - 1)];
-  const p1 = pts[i];
-  const p2 = pts[Math.min(maxIdx, i + 1)];
-  const p3 = pts[Math.min(maxIdx, i + 2)];
-  const cr = (a: number, b: number, c: number, d: number) =>
-    0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
-  const x = cr(p0[0], p1[0], p2[0], p3[0]);
-  const y = cr(p0[1], p1[1], p2[1], p3[1]);
-  const scale = p1[2] + (p2[2] - p1[2]) * t;
-  const eps = 0.01;
-  const u2 = Math.min(1, clamped + eps);
-  const f2 = u2 * maxIdx;
-  const j = Math.min(maxIdx - 1, Math.floor(f2));
-  const t2 = f2 - j;
-  const q1 = pts[j];
-  const q2 = pts[Math.min(maxIdx, j + 1)];
-  const dx = q1[0] + (q2[0] - q1[0]) * t2 - (p1[0] + (p2[0] - p1[0]) * t);
-  const dy = q1[1] + (q2[1] - q1[1]) * t2 - (p1[1] + (p2[1] - p1[1]) * t);
-  return { x, y, scale, angle: Math.atan2(dy, dx) };
+  const steps = 240;
+  const raw: { x: number; y: number; scale: number }[] = [];
+  for (let n = 0; n <= steps; n++) {
+    const f = (n / steps) * maxIdx;
+    const i = Math.min(maxIdx - 1, Math.floor(f));
+    const t = f - i;
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[Math.min(maxIdx, i + 1)];
+    const p3 = pts[Math.min(maxIdx, i + 2)];
+    const cr = (a: number, b: number, c: number, d: number) =>
+      0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+    raw.push({
+      x: cr(p0[0], p1[0], p2[0], p3[0]),
+      y: cr(p0[1], p1[1], p2[1], p3[1]),
+      scale: p1[2] + (p2[2] - p1[2]) * t,
+    });
+  }
+  const out: MonoSample[] = [];
+  let s = 0;
+  for (let n = 0; n <= steps; n++) {
+    if (n > 0) s += Math.hypot(raw[n].x - raw[n - 1].x, raw[n].y - raw[n - 1].y);
+    const prev = raw[Math.max(0, n - 2)];
+    const next = raw[Math.min(steps, n + 2)];
+    out.push({
+      s,
+      x: raw[n].x,
+      y: raw[n].y,
+      scale: raw[n].scale,
+      angle: Math.atan2(next.y - prev.y, next.x - prev.x),
+    });
+  }
+  return out;
+})();
+const MONO_TOTAL_LEN = MONO_LUT[MONO_LUT.length - 1].s;
+
+/** Samplen entlang des Hochbahn-Splines nach echter Pixel-Bogenlänge distPx ∈ [0, MONO_TOTAL_LEN]. */
+function sampleMonorailAt(distPx: number): MonoSample {
+  if (distPx <= 0) return MONO_LUT[0];
+  if (distPx >= MONO_TOTAL_LEN) return MONO_LUT[MONO_LUT.length - 1];
+  let lo = 0;
+  let hi = MONO_LUT.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (MONO_LUT[mid].s <= distPx) lo = mid;
+    else hi = mid;
+  }
+  const a = MONO_LUT[lo];
+  const b = MONO_LUT[hi];
+  const t = (distPx - a.s) / Math.max(1e-4, b.s - a.s);
+  // Kürzesten Winkelübergang interpolieren
+  let da = b.angle - a.angle;
+  if (da > Math.PI) da -= Math.PI * 2;
+  if (da < -Math.PI) da += Math.PI * 2;
+  return {
+    s: distPx,
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    scale: a.scale + (b.scale - a.scale) * t,
+    angle: a.angle + da * t,
+  };
 }
 
 function advanceFlight(f: Flight, dt: number) {
@@ -265,6 +329,9 @@ export interface SceneSprites {
   rhineBoat: HTMLImageElement;
   airplane: HTMLImageElement;
   bridgeLattice: HTMLImageElement;
+  catWalk?: HTMLImageElement;
+  catStand?: HTMLImageElement;
+  catSit?: HTMLImageElement;
 }
 
 export interface LifeLayer {
@@ -280,8 +347,88 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
   const sctx = scratch.getContext('2d');
   const bridgeScratch = document.createElement('canvas');
   bridgeScratch.width = 920;
-  bridgeScratch.height = 56;
+  bridgeScratch.height = 74;
   const bctx = bridgeScratch.getContext('2d');
+
+  // Einmalig vorberechnete, extrem weiche Bat-Signal-Wolkenprojektion (null harte Kanten,
+  // wie echtes Streulicht auf hohen, fernen Wolken – dezentes Easter Egg statt Aufkleber)
+  const batSpot = (() => {
+    const c = document.createElement('canvas');
+    c.width = 240;
+    c.height = 160;
+    const g = c.getContext('2d');
+    if (!g) return c;
+    const cx = 120;
+    const cy = 80;
+    // 1. Sehr weiches, diffus auslaufendes Wolken-Lichtoval
+    g.save();
+    g.translate(cx, cy);
+    g.scale(1, 0.54);
+    const rad = g.createRadialGradient(0, 0, 6, 0, 0, 96);
+    rad.addColorStop(0, 'rgba(218, 232, 250, 0.88)');
+    rad.addColorStop(0.45, 'rgba(195, 214, 238, 0.58)');
+    rad.addColorStop(0.75, 'rgba(170, 194, 224, 0.16)');
+    rad.addColorStop(1, 'rgba(160, 185, 220, 0)');
+    g.fillStyle = rad;
+    g.beginPath();
+    g.arc(0, 0, 96, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+
+    // 2. Weichgezeichnete Batman-Silhouette als optischen Schatten ausstanzen (subtil & wolkenweich)
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    g.filter = 'blur(2.6px)';
+    g.translate(cx, cy + 2);
+    g.scale(0.68, 0.5);
+    g.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    g.beginPath();
+    g.moveTo(0, -18);
+    g.lineTo(6, -18);
+    g.lineTo(10, -33);
+    g.lineTo(15, -16);
+    g.bezierCurveTo(28, -14, 48, -28, 86, -24);
+    g.bezierCurveTo(72, -4, 62, 6, 56, 16);
+    g.bezierCurveTo(44, 6, 32, 8, 26, 20);
+    g.bezierCurveTo(16, 10, 7, 16, 0, 32);
+    g.bezierCurveTo(-7, 16, -16, 10, -26, 20);
+    g.bezierCurveTo(-32, 8, -44, 6, -56, 16);
+    g.bezierCurveTo(-62, 6, -72, -4, -86, -24);
+    g.bezierCurveTo(-48, -28, -28, -14, -15, -16);
+    g.lineTo(-10, -33);
+    g.lineTo(-6, -18);
+    g.closePath();
+    g.fill();
+    g.restore();
+    return c;
+  })();
+
+  // Einmalig vorberechneter, rundum weicher volumetrischer Lichtstrahl (keine harten Dreieckskanten!)
+  const batBeam = (() => {
+    const c = document.createElement('canvas');
+    c.width = 180;
+    c.height = 360;
+    const g = c.getContext('2d');
+    if (!g) return c;
+    // Weichgezeichneter Lichtkegel von unten Mitte (90, 355) nach oben Mitte (90, 20)
+    g.save();
+    g.filter = 'blur(14px)';
+    const grad = g.createLinearGradient(90, 350, 90, 24);
+    grad.addColorStop(0, 'rgba(205, 224, 248, 0.52)');
+    grad.addColorStop(0.35, 'rgba(195, 216, 244, 0.28)');
+    grad.addColorStop(0.78, 'rgba(185, 208, 238, 0.14)');
+    grad.addColorStop(1, 'rgba(185, 208, 238, 0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(86, 350);
+    g.lineTo(54, 28);
+    g.lineTo(126, 28);
+    g.lineTo(94, 350);
+    g.closePath();
+    g.fill();
+    g.restore();
+    return c;
+  })();
 
   // Drei einmalig aus mask.webp extrahierte Alpha-Masken (halbe Auflösung reicht für weiche Kanten und spart GPU-Bandbreite)
   let skyMask: HTMLCanvasElement | null = null;
@@ -341,6 +488,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
   const monorail: MonorailState = { active: false, dir: 1, u: 0, speed: 0.092, cooldown: 3.5 };
   const bridgeTrain: BridgeTrainState = { active: false, dir: 1, u: 0, speed: 0.068, length: 165, cooldown: 7.5 };
   const boat: BoatState = { active: false, dir: 1, x: -160, y: META.waterTop + 44, speed: 22, len: 165, cooldown: 6.0 };
+  const cat: CatState = { mode: 'walk', dir: -1, x: 1465, walkPhase: 0, sitPhase: 0, timer: 0, stopX: 960, stopsLeft: 0, afterStand: 'sit' };
 
   // Feuerwerk
   let fwList: FwParticle[] = [];
@@ -430,19 +578,111 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
 
   // ── Updates ────────────────────────────────────────────────────────────────
 
+  function catScaleAt(x: number): number {
+    // Geländer läuft von links nah (x=0, scale=1.02) nach rechts fern (x=1540, scale=0.68)
+    const u = Math.max(0, Math.min(1, x / 1540));
+    return 1.02 - 0.34 * u;
+  }
+
+  /** Wählt einen neuen Lieblingsplatz auf dem Geländer (Mitte vor dem Dom oder nahe dem DEUTZ-Leuchtschild). */
+  function pickCatTarget(curX: number, heavyRain: boolean): number {
+    if (heavyRain) return 1475 + Math.random() * 35; // trocken und warm direkt beim DEUTZ-Gebäude
+    const nearNeon = curX > 1220;
+    if (nearNeon) {
+      // Von rechts (DEUTZ-Schild) in die Mitte oder leicht links der Mitte schlendern
+      return 640 + Math.random() * 440;
+    }
+    // Von der Mitte entweder ans DEUTZ-Leuchtschild (70 %) oder ein Stück weiter links/rechts in der Mitte (30 %)
+    if (Math.random() < 0.72) {
+      return 1340 + Math.random() * 155;
+    }
+    const alt = curX < 840 ? 960 + Math.random() * 200 : 520 + Math.random() * 220;
+    return alt;
+  }
+
+  function updateCat(dt: number, rainLevel: number) {
+    const heavyRain = rainLevel > 0.35;
+
+    // Bei einsetzendem Starkregen: gemütlich in die geschützte Ecke beim DEUTZ-Leuchtschild umziehen
+    if (heavyRain && cat.mode === 'sit' && cat.x < 1380) {
+      cat.mode = 'stand';
+      cat.timer = 0.7;
+      cat.afterStand = 'walk';
+    }
+
+    if (cat.mode === 'walk') {
+      if (cat.stopX === null) {
+        cat.stopX = pickCatTarget(cat.x, heavyRain);
+      }
+      cat.dir = cat.stopX >= cat.x ? 1 : -1;
+      const sc = catScaleAt(cat.x);
+      // Gemütliches Katzenschlendern (30 px/s bei scale=1; bei Regen etwas flotter zum Schutzplatz)
+      const speed = (heavyRain ? 50 : 30) * sc;
+      const step = speed * dt;
+      const distToTarget = Math.abs(cat.stopX - cat.x);
+      if (distToTarget <= step) {
+        cat.x = cat.stopX;
+        cat.stopX = null;
+        cat.mode = 'stand';
+        cat.timer = 1.1 + Math.random() * 1.1;
+        cat.afterStand = 'sit';
+      } else {
+        cat.x += cat.dir * step;
+        // Exakte physikalische Schrittweite (5,8 px/Frame) → null Rutschen der Pfoten!
+        cat.walkPhase = (cat.walkPhase + step / (5.8 * sc)) % 8;
+      }
+      return;
+    }
+
+    if (cat.mode === 'stand') {
+      cat.timer -= dt;
+      if (cat.timer <= 0) {
+        if (cat.afterStand === 'sit') {
+          cat.mode = 'sit';
+          cat.sitPhase = 0;
+          // Länger ruhig verweilen & Aussicht genießen (16–34 s, bei Regen gemütlich sitzen bleiben)
+          cat.timer = heavyRain ? 28 + Math.random() * 24 : 16 + Math.random() * 18;
+        } else {
+          cat.stopX = pickCatTarget(cat.x, heavyRain);
+          cat.dir = cat.stopX >= cat.x ? 1 : -1;
+          cat.mode = 'walk';
+        }
+      }
+      return;
+    }
+
+    if (cat.mode === 'sit') {
+      cat.sitPhase += dt * 2.8;
+      cat.timer -= dt;
+      if (cat.timer <= 0) {
+        // Bei Starkregen bleibt sie entspannt beim DEUTZ-Schild sitzen
+        if (heavyRain && cat.x >= 1380) {
+          cat.timer = 20 + Math.random() * 20;
+          return;
+        }
+        cat.mode = 'stand';
+        cat.timer = 0.9 + Math.random() * 0.8;
+        cat.afterStand = 'walk';
+      }
+    }
+  }
+
   function updateTraffic(dt: number) {
-    // 1. Hochbahn-Zug
+    // 1. Hochbahn-Zug (u = Bogenlängen-Anteil 0..1 entlang der Trasse, konstante reale Geschwindigkeit)
     if (!monorail.active) {
       monorail.cooldown -= dt;
       if (monorail.cooldown <= 0) {
         monorail.active = true;
         monorail.dir = Math.random() < 0.55 ? 1 : -1;
         monorail.u = monorail.dir === 1 ? -0.02 : 1.02;
-        monorail.speed = 0.075 + Math.random() * 0.022;
+        monorail.speed = 0.085 + Math.random() * 0.024;
       }
     } else {
-      monorail.u += monorail.dir * monorail.speed * dt;
-      if ((monorail.dir === 1 && monorail.u > 1.42) || (monorail.dir === -1 && monorail.u < -0.42)) {
+      const headDist = Math.max(0, Math.min(MONO_TOTAL_LEN, monorail.u * MONO_TOTAL_LEN));
+      const pScale = sampleMonorailAt(headDist).scale;
+      // Perspektivisch etwas langsamer in der fernen Kurve (= konstante echte Zuggeschwindigkeit)
+      monorail.u += monorail.dir * monorail.speed * (0.55 + 0.45 * pScale) * dt;
+      if ((monorail.dir === 1 && monorail.u > 1.52) || (monorail.dir === -1 && monorail.u < -0.52)) {
         monorail.active = false;
         monorail.cooldown = 20 + Math.random() * 22;
       }
@@ -665,6 +905,84 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     }
   }
 
+  function drawBatSignal(c: CanvasRenderingContext2D, input: LifeFrameInput) {
+    if (input.batMode === 'off') return;
+    const nightAmt = Math.max(0, Math.min(1, (input.night - 0.4) / 0.55));
+    if (nightAmt <= 0.01) return;
+
+    // Zyklus: Auto = ~28 s leuchten + ~2,5 min Pause; 'on' (Vorschau/?bat=1) = kürzerer Zyklus,
+    // damit man Einschwenken, Halten und Ausschwenken direkt sieht.
+    const period = input.batMode === 'on' ? 38 : 180;
+    const cycle = input.batMode === 'on' ? input.t % period : (input.t + 175) % period;
+    const fadeInDur = 5.5;
+    const holdEnd = input.batMode === 'on' ? 24 : 29;
+    const fadeOutDur = 6.5;
+
+    let duty = 0;
+    let sweepX = 0;
+    let sweepY = 0;
+    if (cycle < fadeInDur) {
+      // Einschwenken von links-unten in den Himmel (ease-out)
+      const k = cycle / fadeInDur;
+      const e = 1 - Math.pow(1 - k, 3);
+      duty = k * k * (3 - 2 * k);
+      sweepX = -82 * (1 - e);
+      sweepY = 48 * (1 - e);
+    } else if (cycle < holdEnd) {
+      duty = 1;
+    } else if (cycle < holdEnd + fadeOutDur) {
+      // Ausschwenken nach rechts-unten beim Abdimmen (ease-in)
+      const k = (cycle - holdEnd) / fadeOutDur;
+      const e = k * k * (2 - k * 0.5);
+      duty = 1 - k * k * (3 - 2 * k);
+      sweepX = 88 * e;
+      sweepY = 44 * e;
+    } else {
+      return;
+    }
+    if (duty <= 0.01) return;
+
+    // Bei Wolken/Nebel/Regen etwas präsenter, aber immer dezent und atmosphärisch
+    const air = 0.35 + 0.65 * Math.max(input.clouds, input.fog);
+    const strength = nightAmt * duty * air;
+    if (strength <= 0.01) return;
+
+    // Fern hinter der Skyline links vom Dom
+    const bx = 766;
+    const by = 478;
+    const cx = 862 + Math.sin(input.t * 0.14) * 16 + sweepX;
+    const cy = 178 + Math.cos(input.t * 0.1) * 5 + sweepY;
+
+    const dx = cx - bx;
+    const dy = cy - by;
+    const len = Math.hypot(dx, dy);
+    const beamAngle = Math.atan2(dx, -dy); // Winkel relativ zur Vertikalen nach oben
+
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+
+    // 1. Komplett weicher Lichtstrahl (vorgeblurrtes Canvas, endet weich im Oval statt drüber hinauszuragen)
+    c.save();
+    c.translate(bx, by);
+    c.rotate(beamAngle);
+    c.globalAlpha = 0.34 * strength;
+    c.drawImage(batBeam, -72, -len - 18, 144, len + 24);
+    c.restore();
+
+    // 2. Dezentes, fernes Bat-Signal-Oval auf den Wolken
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(beamAngle - 0.14);
+    const shimmer = 0.94 + 0.06 * Math.sin(input.t * 5.2) * Math.sin(input.t * 2.1);
+    c.globalAlpha = 0.32 * strength * shimmer;
+    const sw = 122;
+    const sh = 78;
+    c.drawImage(batSpot, -sw * 0.5, -sh * 0.5, sw, sh);
+    c.restore();
+
+    c.restore();
+  }
+
   function drawFireworksSky(c: CanvasRenderingContext2D) {
     if (!fwList.length) return;
     c.save();
@@ -693,55 +1011,63 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     const img = sprites.monorail;
     const iw = img.naturalWidth;
     const ih = img.naturalHeight;
-    // monorail.webp schaut nach LINKS (Spitze links). Bei dir=1 fährt der Zug von u=0 (rechts) nach u=1 (links) → natürlich.
-    // Bei dir=-1 (links → rechts) spiegeln wir die Scheiben entlang x.
-    const slices = 18;
-    const totalU = 0.36; // Zuglänge entlang des Splines
-    const baseH = 29;    // Höhe bei scale=1 (proportional zu Trasse & Pfeilern)
+    // 28 feine Scheiben mit echter Perspektiv-Scherung (Vertical Shear statt Rotation):
+    // Boden & Dach folgen exakt der Fluchtlinie der Trasse, während Türen, Fensterrahmen
+    // und Wagenübergänge 100 % SENKRECHT stehen (parallel zu Hochhäusern & Pfeilern) –
+    // so wirkt der Zug absolut stabil auf der Trasse statt nach vorne zu kippen!
+    const slices = 28;
+    const baseH = 26; // Höhe bei scale=1 (proportional zur Betontrasse)
     const sliceW = iw / slices;
+    const aspect = iw / ih;
+    // Unterste 12 % des Fahrwerks verschwinden sauber HINTER der vorderen Betonbrüstung der Trasse
+    const visFrac = 0.88;
+    const srcVisH = ih * visFrac;
 
+    let curDist = monorail.u * MONO_TOTAL_LEN;
     c.save();
     for (let k = 0; k < slices; k++) {
-      // k=0 ist die Zugspitze (vorn in Fahrtrichtung)
-      const frac = k / slices;
-      const cu = monorail.u - monorail.dir * frac * totalU;
-      if (cu < -0.02 || cu > 1.0) continue;
-      const p = sampleMonorail(cu);
-      // Sanft ausblenden, sobald das Segment um die ferne Linkskurve verschwindet
-      const fade = Math.min(1, Math.max(0, (1.0 - cu) * 5.2));
-      if (fade <= 0.02) continue;
-
+      const clamped = Math.max(0, Math.min(MONO_TOTAL_LEN, curDist));
+      const p = sampleMonorailAt(clamped);
       const dh = baseH * p.scale;
-      const dw = (dh * (iw / ih)) / slices;
-      // Quelle im Sprite: k=0 → Nase links (sx=0)
+      const dw = (dh * aspect) / slices;
+      const sliceCenter = curDist - monorail.dir * dw * 0.5;
+      curDist -= monorail.dir * dw;
+
+      if (sliceCenter < -12 || sliceCenter > MONO_TOTAL_LEN) continue;
+      const sp = sampleMonorailAt(Math.max(0, Math.min(MONO_TOTAL_LEN, sliceCenter)));
+      // Sanftes Ausblenden über die letzten 95 px in der fernen Linkskurve
+      const remain = MONO_TOTAL_LEN - sliceCenter;
+      const rawFade = Math.min(1, Math.max(0, remain / 95));
+      const fade = rawFade * rawFade * (3 - 2 * rawFade);
+      if (fade <= 0.015) continue;
+
+      const sdh = baseH * sp.scale * visFrac;
+      const sdw = (baseH * sp.scale * aspect) / slices;
+      // Tangentensteigung m = dy/dx (von links nach rechts ansteigend → m < 0)
+      const cosA = Math.cos(sp.angle + Math.PI);
+      const sinA = Math.sin(sp.angle + Math.PI);
+      const m = Math.max(-0.58, Math.min(0.58, sinA / (Math.abs(cosA) < 0.25 ? 0.25 : cosA)));
+      const sdwX = sdw / Math.hypot(1, m);
+      const dirSign = monorail.dir === 1 ? 1 : -1;
       const sx = k * sliceW;
 
       c.save();
       c.globalAlpha = fade;
-      c.translate(p.x, p.y);
-      c.rotate(p.angle);
-      // Wenn der Zug nach links fährt (dir=1), zeigt p.angle nach links (~160°) → um 180° drehen, damit Oberseite oben bleibt!
-      if (monorail.dir === 1) {
-        c.rotate(Math.PI);
-      } else {
-        // Zug fährt nach rechts (u sinkt): Nase muss nach rechts zeigen → horizontal spiegeln
-        c.rotate(Math.PI);
-        c.scale(-1, 1);
-      }
-      // 1.5px Überlappung gegen feine Haarlinien zwischen Kurven-Scheiben; Unterkante sitzt exakt auf y=0 (Trassenoberkante)
-      c.drawImage(img, sx, 0, sliceW, ih, -dw * 0.58, -dh * 0.94, dw * 1.16, dh);
+      // Perspektiv-Scherung: x-Achse folgt der Trassen-Neigung m, y-Achse bleibt strikt vertikal!
+      c.transform(dirSign, dirSign * m, 0, 1, sp.x, sp.y - 1.5 * sp.scale);
+      c.drawImage(img, sx, 0, sliceW, srcVisH, -sdwX * 0.62, -sdh, sdwX * 1.24, sdh);
 
-      // Dezenter Scheinwerferkegel an der Zugspitze bei Nacht/Dämmerung
+      // Dezenter Scheinwerferkegel an der Zugspitze (folgt der Trasse nach vorn)
       if (k === 0 && night > 0.25) {
-        const cone = c.createLinearGradient(-dw * 0.5, -dh * 0.35, -dw * 0.5 - 64 * p.scale, -dh * 0.2);
-        cone.addColorStop(0, `rgba(255, 240, 200, ${(0.34 * night).toFixed(3)})`);
+        const cone = c.createLinearGradient(-sdwX * 0.5, -sdh * 0.3, -sdwX * 0.5 - 58 * sp.scale, -sdh * 0.15);
+        cone.addColorStop(0, `rgba(255, 240, 200, ${(0.32 * night).toFixed(3)})`);
         cone.addColorStop(1, 'rgba(255, 240, 200, 0)');
         c.fillStyle = cone;
         c.beginPath();
-        c.moveTo(-dw * 0.4, -dh * 0.42);
-        c.lineTo(-dw * 0.4 - 64 * p.scale, -dh * 0.85);
-        c.lineTo(-dw * 0.4 - 64 * p.scale, dh * 0.2);
-        c.lineTo(-dw * 0.4, -dh * 0.15);
+        c.moveTo(-sdwX * 0.4, -sdh * 0.38);
+        c.lineTo(-sdwX * 0.4 - 58 * sp.scale, -sdh * 0.8);
+        c.lineTo(-sdwX * 0.4 - 58 * sp.scale, sdh * 0.08);
+        c.lineTo(-sdwX * 0.4, -sdh * 0.12);
         c.closePath();
         c.fill();
       }
@@ -755,32 +1081,37 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     const img = sprites.bridgeTrain;
     const { x0, x1, y0, y1 } = META.bridge;
     const span = x1 - x0;
-    const trainW = bridgeTrain.length;
+    const uClamped = Math.max(0, Math.min(1, bridgeTrain.u));
+    // Perspektivische Größe: links hinten deutlich kleiner (0.72×), rechts vorn voll (1.0×)
+    const pScale = 0.72 + 0.28 * uClamped;
+    const trainW = bridgeTrain.length * pScale;
     const trainH = trainW * (img.naturalHeight / img.naturalWidth);
     const cx = x0 + bridgeTrain.u * span;
     const cy = y0 + ((y1 - y0) * (cx - x0)) / span;
     const slope = Math.atan2(y1 - y0, span);
 
-    // 1. Auf das 920×56-Brücken-Offscreen-Canvas (ab x=700, y=568) zeichnen …
+    // 1. Auf das 920×74-Brücken-Offscreen-Canvas (ab x=700, y=568) zeichnen …
     const bx0 = 700;
     const by0 = 568;
+    const bh = 74;
     bctx.setTransform(1, 0, 0, 1, 0, 0);
-    bctx.clearRect(0, 0, 920, 56);
+    bctx.clearRect(0, 0, 920, bh);
     bctx.save();
-    // Clip exakt auf die sichtbare Brückenspanne
+    // Clip auf die Brückenspanne
     bctx.beginPath();
-    bctx.rect(x0 - bx0, 0, span, 56);
+    bctx.rect(x0 - bx0, 0, span, bh);
     bctx.clip();
 
     bctx.translate(cx - bx0, cy - by0);
     bctx.rotate(slope);
     // bridge-train.webp schaut nach LINKS; bei dir=1 (links → rechts) spiegeln
     if (bridgeTrain.dir === 1) bctx.scale(-1, 1);
-    bctx.globalAlpha = 0.82 + 0.16 * night;
-    bctx.drawImage(img, -trainW * 0.5, -trainH * 0.96, trainW, trainH);
+    bctx.globalAlpha = 0.84 + 0.14 * night;
+    // Räder sitzen direkt hinter/auf dem unteren Brückenträger (-0.88 statt -0.96 → hebt nie ab!)
+    bctx.drawImage(img, -trainW * 0.5, -trainH * 0.88, trainW, trainH);
     bctx.restore();
 
-    // 2. … und das echte Stahlfachwerk der Hohenzollernbrücke nur über den Zug legen (source-atop)!
+    // 2. Echtes Stahlfachwerk der Hohenzollernbrücke nur über den Zug legen (source-atop)
     if (sprites.bridgeLattice) {
       bctx.save();
       bctx.globalCompositeOperation = 'source-atop';
@@ -789,6 +1120,17 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       bctx.restore();
     }
 
+    // 3. Weiches Ausblenden nach hinten links (x=710..930), damit der Zug langsam in der Ferne verschwindet
+    bctx.save();
+    bctx.globalCompositeOperation = 'destination-in';
+    const fadeGrad = bctx.createLinearGradient(x0 - bx0, 0, x0 - bx0 + 220, 0);
+    fadeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    fadeGrad.addColorStop(0.55, 'rgba(0,0,0,0.65)');
+    fadeGrad.addColorStop(1, 'rgba(0,0,0,1)');
+    bctx.fillStyle = fadeGrad;
+    bctx.fillRect(0, 0, 920, bh);
+    bctx.restore();
+
     c.drawImage(bridgeScratch, bx0, by0);
   }
 
@@ -796,9 +1138,13 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     if (!bridgeTrain.active || night < 0.2) return;
     const { x0, x1 } = META.bridge;
     const span = x1 - x0;
+    const uClamped = Math.max(0, Math.min(1, bridgeTrain.u));
+    const pScale = 0.72 + 0.28 * uClamped;
     const cx = x0 + bridgeTrain.u * span;
-    const half = bridgeTrain.length * 0.45;
+    const half = bridgeTrain.length * pScale * 0.45;
     if (cx + half < x0 || cx - half > x1) return;
+    const leftFade = Math.min(1, Math.max(0, (cx - x0) / 220));
+    if (leftFade <= 0.02) return;
     const aX = Math.max(x0, cx - half);
     const bX = Math.min(x1, cx + half);
     c.save();
@@ -806,7 +1152,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     for (let i = 0; i < 6; i++) {
       const wy = META.waterTop + 8 + i * 7;
       const wob = Math.sin(t * 2.6 + i * 1.3) * 4;
-      const a = 0.12 * night * (1 - i / 6);
+      const a = 0.12 * night * leftFade * (1 - i / 6);
       c.fillStyle = `rgba(255, 198, 118, ${a.toFixed(3)})`;
       c.fillRect(aX + wob, wy, bX - aX, 2.5);
     }
@@ -1073,6 +1419,82 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     c.restore();
   }
 
+  function drawCat(c: CanvasRenderingContext2D, night: number) {
+    if (cat.mode === 'hidden' || !sprites?.catWalk || !sprites?.catStand || !sprites?.catSit) return;
+    // Rechts sauber hinter dem Deutz-Mauerpfeiler (x ≈ 1556) ausblenden
+    const deutzFade = cat.x > 1528 ? Math.max(0, Math.min(1, (1566 - cat.x) / 38)) : 1;
+    if (deutzFade <= 0.01) return;
+
+    const sc = catScaleAt(cat.x);
+    const y = railTopAt(Math.max(0, Math.min(1536, cat.x))) + 4 * sc;
+    // Handlauf-Steigung an dieser Stelle (leicht ansteigend nach rechts)
+    const yL = railTopAt(Math.max(0, cat.x - 16));
+    const yR = railTopAt(Math.min(1536, cat.x + 16));
+    const slope = Math.atan2(yR - yL, 32);
+
+    const fw = 160;
+    const fh = 120;
+    const drawW = fw * 0.78 * sc;
+    const drawH = fh * 0.78 * sc;
+    // Pfoten-Bodenlinie im 160×120 Frame liegt bei y = 114 → exakt auf Handlauf setzen
+    const footRatio = 114 / fh;
+
+    c.save();
+    c.globalAlpha = deutzFade;
+    c.translate(cat.x, y);
+
+    // 1. Weicher Kontaktschatten direkt auf dem Geländer-Handlauf
+    c.save();
+    c.rotate(slope);
+    c.fillStyle = `rgba(4, 8, 12, ${(0.52 - 0.14 * (1 - night)).toFixed(3)})`;
+    c.beginPath();
+    c.ellipse(0, 1, (cat.mode === 'sit' ? 22 : 31) * sc, 3.4 * sc, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // 2. Katze zeichnen (Sprites schauen nach RECHTS → bei dir=-1 horizontal spiegeln)
+    c.save();
+    // Beim Gehen leicht der sanften Handlauf-Neigung folgen (~3°), beim Sitzen aufrecht
+    if (cat.mode === 'walk') c.rotate(slope * 0.75);
+    if (cat.dir === -1) c.scale(-1, 1);
+
+    let img: HTMLImageElement;
+    let sx = 0;
+    if (cat.mode === 'walk') {
+      img = sprites.catWalk;
+      sx = (Math.floor(cat.walkPhase) % 8) * fw;
+    } else if (cat.mode === 'sit') {
+      img = sprites.catSit;
+      // Sanftes Ping-Pong-Schwanzwedeln über die 6 Sitz-Frames
+      const cycle = Math.floor(cat.sitPhase) % 10;
+      const idx = cycle < 6 ? cycle : 10 - cycle;
+      sx = idx * fw;
+    } else {
+      img = sprites.catStand;
+      sx = 0;
+    }
+
+    c.drawImage(img, sx, 0, fw, fh, -drawW * 0.5, -drawH * footRatio, drawW, drawH);
+    c.restore();
+
+    // 3. Warmes Streiflicht an den Geländerlampen (x≈200, x≈1055) und in der Nähe des DEUTZ-Leuchtschilds (x≈1480)
+    if (night > 0.35) {
+      const lampDist = Math.min(Math.abs(cat.x - 200), Math.abs(cat.x - 1055), Math.abs(cat.x - 1485));
+      if (lampDist < 150) {
+        const k = (1 - lampDist / 150) * night * 0.26;
+        const g = c.createRadialGradient(0, -drawH * 0.25, 2, 0, -drawH * 0.25, 34 * sc);
+        g.addColorStop(0, `rgba(255, 178, 78, ${k.toFixed(3)})`);
+        g.addColorStop(1, 'rgba(255, 178, 78, 0)');
+        c.globalCompositeOperation = 'lighter';
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(0, -drawH * 0.25, 34 * sc, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.restore();
+  }
+
   function drawGarlands(c: CanvasRenderingContext2D, t: number, level: number, night: number) {
     const strength = level * (0.35 + 0.65 * night);
     if (strength <= 0.02) return;
@@ -1117,6 +1539,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       const { s, ox, oy } = coverTransform(input.posX, input.posY);
 
       updateTraffic(input.dt);
+      updateCat(input.dt, input.rain);
       updateSplashes(input.dt, input.rain);
       if (input.event.fireworks > 0 || fwList.length > 0) {
         updateFireworks(input.dt, input.event.fireworks, input.onFireworkFlash);
@@ -1126,11 +1549,13 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       ctx.clearRect(0, 0, curW, curH);
 
       // ── Pass 1: Himmel (hinter Skyline & Dom geclippt via skyMask) ──
-      const hasSkyFx = Boolean(input.flights?.length) || fwList.length > 0;
+      const hasBat = input.batMode !== 'off' && input.night > 0.35;
+      const hasSkyFx = Boolean(input.flights?.length) || fwList.length > 0 || hasBat;
       if (hasSkyFx) {
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.clearRect(0, 0, curW, curH);
         sctx.setTransform(s, 0, 0, s, ox, oy);
+        if (hasBat) drawBatSignal(sctx, input);
         drawFlights(sctx, input);
         drawFireworksSky(sctx);
         applyMask(sctx, skyMask, ox, oy, s);
@@ -1179,10 +1604,11 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
         ctx.drawImage(scratch, 0, 0);
       }
 
-      // ── Pass 3: Vordergrund (Dachbaken, Fenster, naher Niederschlag, Promenaden-Spritzer, Events) ──
+      // ── Pass 3: Vordergrund (Dachbaken, Fenster, Katze auf Geländer, naher Niederschlag, Events) ──
       ctx.setTransform(s, 0, 0, s, ox, oy);
       drawBeaconsAndWindows(ctx, input.t, input.night);
       drawGarlands(ctx, input.t, input.event.garlands, input.night);
+      drawCat(ctx, input.night);
       if (input.rain > 0.01) {
         drawSplashes(ctx, false);
         updateAndDrawRain(ctx, input.dt, input.rain, input.windX, input.windStrength, true);
