@@ -8,6 +8,7 @@ import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherS
 import { ForecastTape } from './ForecastTape';
 import { KoelnTicker } from './KoelnTicker';
 import { NewsFeed } from './NewsFeed';
+import { ControlCenter } from './ControlCenter';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
 import { KeyIcon, PowerIcon, SunMoonIcon } from './Icons';
@@ -22,7 +23,7 @@ interface Props {
   onLoggedOut: () => void;
 }
 
-// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Ticker 5, Rhein 15, Social 15 Minuten).
+// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Ticker 5, Rhein 15, Social 15, Control Center 5 Minuten).
 // Das TV-Programm wird minütlich gelesen, kommt aber aus dem gemeinsamen Server-Cache.
 const WEATHER_INTERVAL = 5 * 60_000;
 const TV_INTERVAL = 60_000;
@@ -32,6 +33,8 @@ const RHINE_INTERVAL = 15 * 60_000;
 /** Mittlerer Abfluss des Rheins in Köln (m³/s) – entspricht normalem Strömungstempo im Bild. */
 const RHINE_MEAN_Q = 2100;
 const SOCIAL_INTERVAL = 15 * 60_000;
+/** Control Center (n8n → Notion); der Server cached zusätzlich 5 Minuten. */
+const CONTROL_INTERVAL = 5 * 60_000;
 /** Flugzeuge für die 3D-Szene; der Server holt nur im eigenen Takt (ohne Konto alle 4 min). */
 const FLIGHTS_INTERVAL = 60_000;
 
@@ -44,6 +47,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const tv = usePolling(api.tv, TV_INTERVAL, onExpired);
   const social = usePolling(api.social, SOCIAL_INTERVAL, onExpired);
   const flights = usePolling(api.flights, FLIGHTS_INTERVAL, onExpired);
+  const control = usePolling(api.controlCenter, CONTROL_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -137,8 +141,14 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             onRefresh={weather.refresh}
             rhine={{ data: rhine.data, error: rhine.error }}
           />
-          <KoelnTicker data={ticker.data} error={ticker.error} now={now} />
-          <ForecastTape data={weather.data} />
+          {/* Untere Zone: links Köln-Ticker über der Vorschau, rechts das Control Center (je 50 %) */}
+          <div className="viewport-base">
+            <div className="base-feeds">
+              <KoelnTicker data={ticker.data} error={ticker.error} now={now} />
+              <ForecastTape data={weather.data} />
+            </div>
+            <ControlCenter data={control.data} error={control.error} loading={control.loading} now={now} />
+          </div>
         </div>
 
         <div className="rack">

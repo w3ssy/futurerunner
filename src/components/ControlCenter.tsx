@@ -1,0 +1,118 @@
+import type { ControlCenterPayload, ControlCenterStorage } from '../../shared/types';
+import { formatTime, relativeAge } from '../format';
+import { WarningIcon } from './Icons';
+
+interface Props {
+  data: ControlCenterPayload | null;
+  error: string | null;
+  loading: boolean;
+  now: number;
+}
+
+/** Ab wann ein Speicher als knapp (orange) bzw. kritisch (rot) gilt, in Prozent belegt. */
+const WARN_PCT = 80;
+const CRIT_PCT = 90;
+
+const gbFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+const pctFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
+
+/** „Zammad FWP“ → „FWP“: Die Quelle steht ohnehin unter „Tickets“. */
+const shortSource = (s: string) => s.replace(/^zammad\s+/i, '');
+
+function level(pct: number | null): 'ok' | 'warn' | 'crit' | 'unknown' {
+  if (pct === null) return 'unknown';
+  if (pct >= CRIT_PCT) return 'crit';
+  if (pct >= WARN_PCT) return 'warn';
+  return 'ok';
+}
+
+/** Kennzahlen aus dem FW+ Control Center: Tasks, Tickets und Speicherauslastung. */
+export function ControlCenter({ data, error, loading, now }: Props) {
+  return (
+    <section className="panel cc" aria-labelledby="cc-title">
+      <header className="panel-head">
+        <span className="slashes" aria-hidden="true" />
+        <h2 id="cc-title" className="panel-title">
+          Control Center
+        </h2>
+        {data && !data.stale ? (
+          <p className="feed-time cc-time" title={`Stand ${formatTime(data.generatedAt)} Uhr`}>
+            <span className="sr-only">Stand </span>
+            {formatTime(data.generatedAt)}
+          </p>
+        ) : null}
+      </header>
+
+      {data?.stale ? (
+        <p className="stale" role="status">
+          <WarningIcon />
+          <span>
+            <strong>Veraltet</strong> · {data.staleReason}. Stand {formatTime(data.fetchedAt)} Uhr ({relativeAge(data.fetchedAt, now)})
+          </span>
+        </p>
+      ) : null}
+
+      {!data ? (
+        <p className={error ? 'feed-error' : 'feed-wait'} role="status">
+          {error ? `✕ ${error}` : loading ? 'Kennzahlen werden geladen …' : 'Noch keine Kennzahlen.'}
+        </p>
+      ) : (
+        <div className="cc-body">
+          <dl className="cc-kpis">
+            <div className="cc-kpi">
+              <dt>Tasks</dt>
+              <dd className="cc-value">{data.work.open}</dd>
+              <dd className="cc-sub">+{data.work.new7d} neu</dd>
+            </div>
+            <div className="cc-kpi" data-alert={data.work.ticketsOpen > 0 || undefined}>
+              <dt>Tickets</dt>
+              <dd className="cc-value">{data.work.ticketsOpen}</dd>
+              <dd className="cc-sub">
+                {data.work.ticketsBySource.length
+                  ? data.work.ticketsBySource.map((t) => `${shortSource(t.source)} ${t.count}`).join(' · ')
+                  : 'Zammad'}
+              </dd>
+            </div>
+            <div className="cc-kpi">
+              <dt>Erledigt</dt>
+              <dd className="cc-value">{data.work.done7d}</dd>
+              <dd className="cc-sub">7 Tage</dd>
+            </div>
+          </dl>
+
+          {data.storage.length ? (
+            <div className="cc-storage-wrap">
+              <h3 className="sr-only">Speicher</h3>
+              <ul className="cc-storage">
+                {data.storage.map((s) => (
+                  <StorageRow key={s.system} s={s} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function StorageRow({ s }: { s: ControlCenterStorage }) {
+  const lv = level(s.usagePercent);
+  const pct = s.usagePercent;
+  const detail = `${gbFmt.format(s.usedGb)} von ${gbFmt.format(s.totalGb)} GB belegt, ${gbFmt.format(s.freeGb)} GB frei${
+    s.updatedAt ? ` · Stand ${formatTime(s.updatedAt)}` : ''
+  }`;
+  return (
+    <li className="cc-row" data-level={lv} title={detail}>
+      <span className="cc-system">{s.system}</span>
+      <span className="cc-bar" aria-hidden="true">
+        <span className="cc-fill" style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
+      </span>
+      <span className="cc-pct">
+        {pct === null ? '–' : `${pctFmt.format(pct)} %`}
+        {lv === 'crit' ? <span className="sr-only"> (kritisch)</span> : lv === 'warn' ? <span className="sr-only"> (knapp)</span> : null}
+      </span>
+      <span className="sr-only">{detail}</span>
+    </li>
+  );
+}

@@ -12,6 +12,7 @@ import { TvService } from './tv.js';
 import { NewsService, NewsUnavailableError } from './news.js';
 import { TickerService, TickerUnavailableError } from './ticker.js';
 import { RhineService, RhineUnavailableError } from './rhine.js';
+import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
 import { createSocialService, type SocialService } from './social.js';
 import type { ApiError, SessionInfo } from '../shared/types.js';
@@ -85,6 +86,9 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
   const news = new NewsService({ ...config.news, fetchImpl: deps.fetchImpl, now, log: app.log });
   const ticker = new TickerService({ ...config.ticker, fetchImpl: deps.fetchImpl, now, log: app.log });
   const rhine = new RhineService({ ...config.rhine, fetchImpl: deps.fetchImpl, now, log: app.log });
+  const controlCenter = config.controlCenter
+    ? new ControlCenterService({ ...config.controlCenter, fetchImpl: deps.fetchImpl, now, log: app.log })
+    : null;
   const flights = config.flights.enabled ? new FlightsService({ ...config.flights, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const social = deps.socialService ?? createSocialService(config.socialDemoMode, { ...config.social, now, log: app.log });
 
@@ -331,6 +335,20 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       } catch (err) {
         if (err instanceof RhineUnavailableError) {
           return apiError(reply, 503, { error: 'rhine_unavailable', message: err.message });
+        }
+        throw err;
+      }
+    });
+
+    priv.get('/api/control-center', async (_req, reply) => {
+      if (!controlCenter) {
+        return apiError(reply, 404, { error: 'control_center_disabled', message: 'Control Center nicht eingerichtet' });
+      }
+      try {
+        return await controlCenter.get();
+      } catch (err) {
+        if (err instanceof ControlCenterUnavailableError) {
+          return apiError(reply, 503, { error: 'control_center_unavailable', message: err.message });
         }
         throw err;
       }

@@ -399,24 +399,66 @@
 .viewport {
   display: grid;
   grid-template-columns: clamp(16rem, 25cqi, 23rem) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
-/* Platte oben links, nur so hoch wie ihr Inhalt; Ticker und Vorschau darunter
-   über die volle Breite */
+/* Platte oben links, nur so hoch wie ihr Inhalt */
 .viewport > .readout {
   grid-column: 1;
   grid-row: 1;
   align-self: start;
 }
-.viewport > .ticker,
-.viewport > .tape {
+/* Untere Zone über die volle Breite, halbiert: links Köln-Ticker über der
+   Vorschau, rechts das Control Center – beide unten bündig */
+.viewport-base {
   grid-column: 1 / -1;
-}
-.viewport > .ticker {
   grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(0.6rem, 1.4cqi, 1.25rem);
+  margin: 0 clamp(0.75rem, 2cqi, 1.75rem) clamp(0.75rem, 2cqi, 1.75rem);
 }
-.viewport > .tape {
-  grid-row: 3;
+.base-feeds {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.base-feeds > .ticker {
+  margin: 0 0 var(--s-2);
+}
+.base-feeds > .tape {
+  margin: 0;
+}
+
+/* Rahmen im Stadtbild: getöntes Glas statt deckender Metallplatte, damit das Bild
+   durchscheint. Leichte Unschärfe dahinter hält die Schrift lesbar; der Metallrahmen
+   bleibt als Andeutung. Schatten per box-shadow, weil filter die Unschärfe aufheben würde. */
+.viewport .readout,
+.viewport .plate,
+.viewport .cc {
+  --glass-a: 0.3;
+  background: linear-gradient(180deg, rgba(6, 12, 17, calc(var(--glass-a) + 0.06)) 0%, rgba(6, 12, 17, var(--glass-a)) 100%);
+  -webkit-backdrop-filter: blur(4px) saturate(1.15);
+  backdrop-filter: blur(4px) saturate(1.15);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 0 8px rgba(0, 0, 0, 0.45);
+  filter: none;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.viewport .readout::after,
+.viewport .plate::before,
+.viewport .cc::before {
+  opacity: 0.25;
+}
+/* Helle Szenen (Morgen, Tag): etwas dichteres Glas, sonst wird die Schrift blass */
+.viewport:has(.city:is([data-time='tag'], [data-time='morgen'])) :is(.readout, .plate, .cc) {
+  --glass-a: 0.4;
+}
+/* Ticker-Schiene ebenfalls zurücknehmen */
+.viewport .ticker::before {
+  opacity: 0.6;
 }
 
 /* Rahmen wie Hacker News und Vorschauleiste: Metallfläche mit 9-Slice-Rahmen,
@@ -1012,7 +1054,9 @@
   color: var(--scene-ink-dim);
 }
 
-@container (max-width: 640px) {
+/* Kompakt gestapelt, sobald die Leiste schmal ist – auch in der halbierten unteren Zone,
+   wo das Zweizeilen-Layout die Niederschlagsangabe in den Nachbartag schieben würde */
+@container (max-width: 860px) {
   .tape-day {
     display: flex;
     flex-direction: column;
@@ -1052,6 +1096,36 @@
   }
   .tape-extra {
     font-size: 0.85rem;
+  }
+}
+/* Mittlere Breite (z. B. halbierte untere Zone): drei statt fünf Zeilen –
+   Symbol und beide Temperaturen nebeneinander, darunter der Niederschlag */
+@container (min-width: 400px) and (max-width: 860px) {
+  .tape-day {
+    gap: 0.1rem;
+    padding: 0.4rem 0.25rem;
+  }
+  .tape-day[data-today] {
+    padding: calc(0.4rem - 3px) calc(0.25rem - 3px);
+  }
+  .tape-main {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .tape-temps {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.3rem;
+  }
+  .tape-icon {
+    font-size: 1.4rem;
+  }
+  .tape-max {
+    font-size: 1.35rem;
+  }
+  .tape-min {
+    font-size: 1rem;
   }
 }
 
@@ -1100,6 +1174,172 @@
   text-transform: uppercase;
   white-space: nowrap;
   color: var(--c-ink);
+}
+
+/* ── Control Center ───────────────────────────────────────────────────── */
+
+/* Kompakt in der unteren Zone des Stadtbilds: schmale Titelzeile, darunter
+   Kennzahlen links und Speicherbalken rechts nebeneinander */
+.cc {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 1rem 0.55rem;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
+}
+/* Gleiche Höhe wie die linke Hälfte: Inhalt vertikal mittig */
+.cc > .cc-body,
+.cc > .feed-wait,
+.cc > .feed-error {
+  flex: 1;
+  align-content: center;
+}
+.cc > .panel-head {
+  padding: 0 0.3rem 0.3rem;
+  border-bottom-width: 1px;
+}
+.cc .panel-title {
+  font-size: clamp(0.72rem, 0.65rem + 0.2vw, 0.85rem);
+}
+.cc .slashes {
+  transform: scale(0.8);
+  transform-origin: left center;
+}
+.cc > .stale {
+  margin-top: var(--s-1);
+}
+.cc > .feed-wait,
+.cc > .feed-error {
+  padding: var(--s-2) 0.3rem 0.1rem;
+  font-size: var(--fs-sm);
+}
+.cc-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: var(--s-3);
+  padding: 0.4rem 0.3rem 0;
+}
+/* Drei Kennzahlen nebeneinander, getrennt durch feine Linien */
+.cc-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.cc-kpi {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 var(--s-2);
+}
+.cc-kpi:first-child {
+  padding-left: 0;
+}
+.cc-kpi + .cc-kpi {
+  border-left: 1px solid var(--c-rule);
+}
+.cc-kpi dt {
+  order: 1;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-ink-faint);
+  white-space: nowrap;
+}
+.cc-value {
+  order: 0;
+  font-size: clamp(1.4rem, 1.1rem + 0.7vw, 1.9rem);
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-ink);
+}
+.cc-sub {
+  order: 2;
+  overflow: hidden;
+  font-size: 0.78rem;
+  color: var(--c-ink-dim);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Offene Tickets: Zahl in Signalorange */
+.cc-kpi[data-alert] .cc-value {
+  color: var(--c-amber-ink);
+}
+
+/* Speicher: eine Zeile je System */
+.cc-storage-wrap {
+  min-width: 0;
+  padding-left: var(--s-3);
+  border-left: 1px solid var(--c-rule);
+}
+.cc-storage {
+  display: grid;
+  gap: 0.2rem;
+}
+.cc-row {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 1fr) minmax(2.5rem, 1.2fr) 2.4rem;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: 0.82rem;
+  line-height: 1.15;
+}
+.cc-system {
+  overflow: hidden;
+  color: var(--c-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cc-bar {
+  position: relative;
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--c-rule);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.cc-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--c-ok);
+}
+.cc-pct {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--c-ink-dim);
+}
+/* Knapp ab 80 %, kritisch ab 90 % – zusätzlich zur Farbe fett bzw. als Text für Screenreader */
+.cc-row[data-level='warn'] .cc-fill {
+  background: var(--c-amber);
+}
+.cc-row[data-level='warn'] .cc-pct {
+  color: var(--c-amber-ink);
+  font-weight: 600;
+}
+.cc-row[data-level='crit'] .cc-fill {
+  background: var(--c-error);
+}
+.cc-row[data-level='crit'] .cc-pct {
+  color: var(--c-error);
+  font-weight: 700;
+}
+/* Sehr schmal: Kennzahlen über dem Speicher */
+@container (max-width: 380px) {
+  .cc-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cc-storage-wrap {
+    padding: var(--s-2) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--c-rule);
+  }
 }
 
 /* ── Hacker News ──────────────────────────────────────────────────────── */
@@ -1319,8 +1559,9 @@
     align-self: stretch;
     margin: clamp(0.75rem, 2cqi, 1.75rem);
   }
-  /* Platz für die Stadt zwischen Anzeige und Vorschau */
-  .tape {
+  /* Platz für die Stadt zwischen Anzeige und unterer Zone; dort alles untereinander */
+  .viewport-base {
+    grid-template-columns: minmax(0, 1fr);
     margin-top: max(12rem, 62cqi);
   }
   .bar--top {

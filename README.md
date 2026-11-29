@@ -86,6 +86,13 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Der Abfluss bestimmt das Strömungstempo der Wasserbewegung im Stadtbild.
 - Cache 15 Minuten (so oft kommen neue Messwerte). Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/rhine` mit 503.
 
+## Control Center
+
+- Panel in der rechten Spalte zwischen Orbit TV und Hacker News: offene Tasks (mit neuen der letzten 7 Tage), offene IT-Tickets (Zammad, je Quelle), erledigte Tasks der letzten 7 Tage und die Speicherauslastung je System. Ab 80 % belegt wird der Balken orange, ab 90 % rot; Details (GB, Stand) im Tooltip.
+- Quelle: FW+ Control Center in Notion, aufbereitet vom n8n-Workflow „API · Control Center Kennzahlen“. Der Server ruft den Endpunkt per Header-Auth ab (`CONTROL_CENTER_URL`, `CONTROL_CENTER_HEADER`, `CONTROL_CENTER_TOKEN`); der Token bleibt in der `.env`.
+- Die Antwort wird gegen das erwartete Format (`schema_version: 1`) geprüft, unplausible Werte fallen weg.
+- Cache 5 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, mit verständlichem Grund (z. B. „Zugang abgelehnt – Token prüfen“). Ohne jeden Stand antwortet `/api/control-center` mit 503, ohne Konfiguration mit 404.
+
 ## Köln-Ticker
 
 - Laufband im n-tv-Stil unten im Stadtbild, gespeist aus dem RSS-Feed des [Kölner Stadt-Anzeigers](https://www.ksta.de/koeln) (Ressort Köln, `TICKER_FEED_URL`).

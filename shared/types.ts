@@ -171,6 +171,42 @@ export interface RhinePayload {
   staleReason: string | null;
 }
 
+// ── Control Center (FW+ Kennzahlen über n8n) ─────────────────────────────
+
+export interface ControlCenterStorage {
+  /** Systemname, z. B. „FWP App V3“ */
+  system: string;
+  freeGb: number;
+  usedGb: number;
+  totalGb: number;
+  /** Belegt in Prozent (0–100); null, wenn die Gesamtgröße unbekannt ist */
+  usagePercent: number | null;
+  /** Letzte Aktualisierung des Messwerts (ISO) */
+  updatedAt: string | null;
+}
+
+export interface ControlCenterPayload {
+  source: string;
+  /** Zeitpunkt, zu dem n8n die Werte berechnet hat (ISO) */
+  generatedAt: string;
+  work: {
+    /** Tasks „Not started“ oder „In progress“ */
+    open: number;
+    /** Neu angelegt in den letzten 7 Tagen */
+    new7d: number;
+    /** Erledigt in den letzten 7 Tagen */
+    done7d: number;
+    total: number;
+    /** Offene IT-Tickets (Zammad) gesamt und je Quelle */
+    ticketsOpen: number;
+    ticketsBySource: { source: string; count: number }[];
+  };
+  storage: ControlCenterStorage[];
+  fetchedAt: string;
+  stale: boolean;
+  staleReason: string | null;
+}
+
 // ── Flugverkehr über Köln ────────────────────────────────────────────────
 
 export interface Flight {

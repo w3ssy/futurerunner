@@ -75,6 +75,15 @@ export interface AppConfig {
     youtubeLiveIntervalMs: number;
     timeoutMs: number;
   };
+  /** FW+ Control Center über n8n; null = nicht eingerichtet (Panel zeigt „Nicht verbunden“). */
+  controlCenter: {
+    url: string;
+    headerName: string;
+    token: string;
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  } | null;
   socialDemoMode: boolean;
   social: {
     cacheTtlMs: number;
@@ -222,6 +231,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       youtubeLiveIntervalMs: num(env.YOUTUBE_LIVE_CHECK_SECONDS, 60, problems, 'YOUTUBE_LIVE_CHECK_SECONDS', 30) * 1000,
       timeoutMs: num(env.TV_TIMEOUT_SECONDS, 15, problems, 'TV_TIMEOUT_SECONDS', 1) * 1000,
     },
+    controlCenter:
+      env.CONTROL_CENTER_URL?.trim() && env.CONTROL_CENTER_TOKEN?.trim()
+        ? {
+            url: env.CONTROL_CENTER_URL.trim(),
+            headerName: env.CONTROL_CENTER_HEADER?.trim() || 'futurerunner',
+            token: env.CONTROL_CENTER_TOKEN.trim(),
+            // Notion-Abfrage über n8n dauert einige Sekunden – nicht öfter als jede Minute
+            cacheTtlMs: num(env.CONTROL_CENTER_CACHE_SECONDS, 300, problems, 'CONTROL_CENTER_CACHE_SECONDS', 60) * 1000,
+            retryAfterFailureMs: num(env.CONTROL_CENTER_RETRY_SECONDS, 120, problems, 'CONTROL_CENTER_RETRY_SECONDS', 30) * 1000,
+            timeoutMs: num(env.CONTROL_CENTER_TIMEOUT_SECONDS, 25, problems, 'CONTROL_CENTER_TIMEOUT_SECONDS', 1) * 1000,
+          }
+        : null,
     socialDemoMode: bool(env.SOCIAL_DEMO_MODE, false),
     social: {
       cacheTtlMs: num(env.SOCIAL_CACHE_SECONDS, 900, problems, 'SOCIAL_CACHE_SECONDS', 300) * 1000,
@@ -244,6 +265,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     problems.push(`TICKER_FEED_URL ist keine gültige URL ("${config.ticker.feedUrl}")`);
   }
   if (config.ticker.limit > 50) problems.push('TICKER_ITEMS darf höchstens 50 sein');
+
+  if (!env.CONTROL_CENTER_URL?.trim() !== !env.CONTROL_CENTER_TOKEN?.trim()) {
+    problems.push('CONTROL_CENTER_URL und CONTROL_CENTER_TOKEN nur gemeinsam setzen');
+  }
+  if (config.controlCenter) {
+    try {
+      if (new URL(config.controlCenter.url).protocol !== 'https:') problems.push('CONTROL_CENTER_URL muss mit https:// beginnen');
+    } catch {
+      problems.push('CONTROL_CENTER_URL ist keine gültige URL');
+    }
+    if (!/^[A-Za-z0-9-]+$/.test(config.controlCenter.headerName)) problems.push('CONTROL_CENTER_HEADER ist kein gültiger Header-Name');
+  }
 
   if (!config.flights.clientId !== !config.flights.clientSecret) {
     problems.push('OPENSKY_CLIENT_ID und OPENSKY_CLIENT_SECRET nur gemeinsam setzen');
