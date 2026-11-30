@@ -274,6 +274,18 @@ function projectFlight(lat: number, lon: number, alt: number): { x: number; y: n
   return { x, y, size };
 }
 
+/** Bodenentfernung zum Standort der Kamera (m). */
+function flightRange(lat: number, lon: number): number {
+  const dN = (lat - GEO.lat) * M_LAT;
+  const dE = (lon - GEO.lon) * 111_320 * Math.cos((GEO.lat * Math.PI) / 180);
+  return Math.hypot(dN, dE);
+}
+
+const smoothstep = (a: number, b: number, v: number) => {
+  const u = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+};
+
 function hashId(id: string): number {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
@@ -288,6 +300,9 @@ export function demoFlights2d(): Flight[] {
     [6, 9, 3_000, 220, 120],
     [-26, 22, 11_200, 78, 240],
     [14, 7, 1_500, 150, 90],
+    // frontal im Anflug (Landescheinwerfer) und frontal im Steigflug weg (Heckansicht)
+    [3, 8, 1_900, 180, 80],
+    [-9, 12, 2_600, 2, 140],
   ];
   return spots.map(([b, km, alt, tr, v], i) => {
     const bearing = ((GEO.heading + b) * Math.PI) / 180;
@@ -888,23 +903,56 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       const goingRight = dx >= 0;
       const pitch = Math.max(-0.22, Math.min(0.22, Math.atan2(dy, Math.abs(dx) + 0.001)));
 
+      // Wie frontal fliegt er auf uns zu (+1) bzw. von uns weg (−1)? Aus der Änderung der Entfernung
+      // je geflogener Strecke = Kosinus zwischen Kurs und Sichtlinie.
+      const closing = f.speedMs > 20 ? (flightRange(cur.lat, cur.lon) - flightRange(ahead.lat, ahead.lon)) / (f.speedMs * 3) : 0;
+      // Fast frontal: Seitenansicht ergäbe einen „stehenden“ Flieger → Front-/Heckansicht
+      const headOn = smoothstep(0.8, 0.96, Math.abs(closing));
+
       // Fotorealistisches Flugzeug-Sprite (airplane.webp schaut nach LINKS; nachts dezent, tagsüber klar)
       if (sprites?.airplane) {
         const img = sprites.airplane;
         const drawW = Math.max(14, p.size * 3.2);
         const drawH = drawW * (img.naturalHeight / img.naturalWidth);
         const bodyA = vis * (0.34 + 0.56 * (1 - night));
-        c.save();
-        c.globalAlpha = bodyA;
-        c.translate(p.x, p.y);
-        if (goingRight) {
-          c.rotate(pitch);
-          c.scale(-1, 1);
-        } else {
-          c.rotate(-pitch);
+        if (headOn < 0.99) {
+          c.save();
+          c.globalAlpha = bodyA * (1 - headOn);
+          c.translate(p.x, p.y);
+          if (goingRight) {
+            c.rotate(pitch);
+            c.scale(-1, 1);
+          } else {
+            c.rotate(-pitch);
+          }
+          c.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+          c.restore();
         }
-        c.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-        c.restore();
+        if (headOn > 0.01) {
+          // Front-/Heckansicht: Tragflächen als feiner Strich, Rumpf, Leitwerk
+          const span = drawW * 0.62;
+          const tone = Math.round(70 + 60 * (1 - night));
+          c.save();
+          c.globalAlpha = bodyA * headOn;
+          c.translate(p.x, p.y);
+          c.rotate(Math.sin(t * 0.4 + hashId(f.id) * 9) * 0.03);
+          c.strokeStyle = `rgb(${tone}, ${tone + 4}, ${tone + 10})`;
+          c.fillStyle = c.strokeStyle;
+          c.lineCap = 'round';
+          c.lineWidth = Math.max(1, span * 0.07);
+          c.beginPath();
+          c.moveTo(-span * 0.5, span * 0.05);
+          c.lineTo(span * 0.5, span * 0.05);
+          c.moveTo(-span * 0.17, -span * 0.16);
+          c.lineTo(span * 0.17, -span * 0.16);
+          c.moveTo(0, -span * 0.04);
+          c.lineTo(0, -span * 0.3);
+          c.stroke();
+          c.beginPath();
+          c.arc(0, 0, Math.max(1.1, span * 0.09), 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        }
       } else {
         const dayA = (1 - night) * 0.55 * vis;
         if (dayA > 0.02) {
@@ -943,6 +991,26 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
         c.fillStyle = g;
         c.beginPath();
         c.arc(p.x, p.y, 6, 0, Math.PI * 2);
+        c.fill();
+      }
+      // Landescheinwerfer: im Anflug (unter ~3500 m) auf uns zu – tagsüber wie nachts ein heller Punkt
+      const landing = smoothstep(0.55, 0.9, closing) * smoothstep(3500, 2000, cur.alt) * vis;
+      if (landing > 0.02) {
+        const r = 5 + p.size * 0.9;
+        const pulse = 0.92 + 0.08 * Math.sin(t * 2.3 + phase);
+        const a = landing * pulse * (0.75 + 0.25 * night);
+        const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+        g.addColorStop(0, `rgba(255, 252, 240, ${a.toFixed(3)})`);
+        g.addColorStop(0.18, `rgba(255, 246, 222, ${(a * 0.7).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(255, 240, 210, 0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(p.x, p.y, r, 0, Math.PI * 2);
+        c.fill();
+        // gleißender Kern – hält auch gegen den hellen Taghimmel
+        c.fillStyle = `rgba(255, 255, 250, ${Math.min(1, landing * pulse * 1.1).toFixed(3)})`;
+        c.beginPath();
+        c.arc(p.x, p.y, 1.3 + p.size * 0.12, 0, Math.PI * 2);
         c.fill();
       }
       if (strobe > 0) {
