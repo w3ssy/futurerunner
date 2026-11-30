@@ -231,7 +231,7 @@ export function LivingScene({
         if (!cancelled) setGlFailed(true);
       });
 
-    // Fotorealistische Fahrzeug- & Katzen-Sprites + Brückenfachwerk asynchron nachladen
+    // Fotorealistische Fahrzeug-, Katzen- & Möwen-Sprites + Brückenfachwerk asynchron nachladen
     Promise.all([
       loadImage(SPRITE_URLS.monorail),
       loadImage(SPRITE_URLS.bridgeTrain),
@@ -241,9 +241,12 @@ export function LivingScene({
       loadImage(SPRITE_URLS.catWalk),
       loadImage(SPRITE_URLS.catStand),
       loadImage(SPRITE_URLS.catSit),
+      loadImage(SPRITE_URLS.gullFly),
+      loadImage(SPRITE_URLS.gullSit),
     ])
-      .then(([monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice, catWalk, catStand, catSit]) => {
-        if (!cancelled) life.setSprites({ monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice, catWalk, catStand, catSit });
+      .then(([monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice, catWalk, catStand, catSit, gullFly, gullSit]) => {
+        if (!cancelled)
+          life.setSprites({ monorail, bridgeTrain, rhineBoat, airplane, bridgeLattice, catWalk, catStand, catSit, gullFly, gullSit });
       })
       .catch(() => undefined);
 

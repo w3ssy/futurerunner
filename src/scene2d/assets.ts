@@ -8,6 +8,8 @@ import bridgeLatticeUrl from '../assets/scene2d/sprites/bridge-lattice.webp';
 import catWalkUrl from '../assets/scene2d/sprites/cat-walk.webp';
 import catStandUrl from '../assets/scene2d/sprites/cat-stand.webp';
 import catSitUrl from '../assets/scene2d/sprites/cat-sit.webp';
+import gullFlyUrl from '../assets/scene2d/sprites/gull-fly.webp';
+import gullSitUrl from '../assets/scene2d/sprites/gull-sit.webp';
 import type { SceneTime, SceneWeather } from '../scene';
 
 export interface Scene2dMeta {
@@ -33,6 +35,8 @@ export const SPRITE_URLS = {
   catWalk: catWalkUrl,
   catStand: catStandUrl,
   catSit: catSitUrl,
+  gullFly: gullFlyUrl,
+  gullSit: gullSitUrl,
 } as const;
 
 export type PlateState = 'klar' | 'nass' | 'schnee';
@@ -89,4 +93,10 @@ export function railTopAt(x: number): number {
   const [x0, y0] = r[i - 1];
   const [x1, y1] = r[i];
   return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0 || 1);
+}
+
+/** Perspektivischer Maßstab auf dem Geländer: links nah (x=0 → 1.02), rechts fern (x=1540 → 0.68). */
+export function railScaleAt(x: number): number {
+  const u = Math.max(0, Math.min(1, x / 1540));
+  return 1.02 - 0.34 * u;
 }

@@ -1,6 +1,6 @@
 import type { Flight } from '../../shared/types';
 import type { EventState } from '../world/calendar';
-import { META, railTopAt } from './assets';
+import { META, railScaleAt, railTopAt } from './assets';
 import { createGulls, createSteam, type WildlifeEnv } from './wildlife';
 import { createBillboard } from './billboard';
 
@@ -337,6 +337,8 @@ export interface SceneSprites {
   catWalk?: HTMLImageElement;
   catStand?: HTMLImageElement;
   catSit?: HTMLImageElement;
+  gullFly?: HTMLImageElement;
+  gullSit?: HTMLImageElement;
 }
 
 export interface LifeLayer {
@@ -631,8 +633,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
 
   function catScaleAt(x: number): number {
     // Geländer läuft von links nah (x=0, scale=1.02) nach rechts fern (x=1540, scale=0.68)
-    const u = Math.max(0, Math.min(1, x / 1540));
-    return 1.02 - 0.34 * u;
+    return railScaleAt(x);
   }
 
   /** Wählt einen neuen Lieblingsplatz auf dem Geländer (Mitte vor dem Dom oder nahe dem DEUTZ-Leuchtschild). */
@@ -1581,6 +1582,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
     },
     setSprites(next) {
       sprites = next;
+      if (next.gullFly && next.gullSit) gulls.setSprites(next.gullFly, next.gullSit);
     },
     clear() {
       if (ctx) ctx.clearRect(0, 0, curW, curH);
@@ -1606,6 +1608,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
         windX: input.windX,
         windStrength: input.windStrength,
         temperature: input.temperature,
+        catX: cat.mode === 'hidden' ? null : cat.x,
       };
       gulls.update(wild);
       steam.update(wild);
