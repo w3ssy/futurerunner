@@ -1172,6 +1172,20 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       bctx.restore();
     }
 
+    // 2b. Unterer Streifen hinter dem Brückengeländer (≈ 7 px über der Zuglinie bis unten):
+    //     Wagenunterteil scheint nur gedämpft durch das Geländer
+    bctx.save();
+    bctx.translate(cx - bx0, cy - by0);
+    bctx.rotate(slope);
+    bctx.globalCompositeOperation = 'destination-out';
+    const railTop = -7 * pScale;
+    const railGrad = bctx.createLinearGradient(0, railTop - 2, 0, railTop);
+    railGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    railGrad.addColorStop(1, 'rgba(0,0,0,0.45)');
+    bctx.fillStyle = railGrad;
+    bctx.fillRect(-trainW, railTop - 2, trainW * 2, trainH);
+    bctx.restore();
+
     // 3. Weiches Ausblenden nach hinten links (x=710..930), damit der Zug langsam in der Ferne verschwindet
     bctx.save();
     bctx.globalCompositeOperation = 'destination-in';

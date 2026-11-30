@@ -274,11 +274,12 @@ def detect_metadata(nacht: np.ndarray, sky_f: np.ndarray, water_f: np.ndarray, f
         if not any(abs(l['x'] - cx) < 18 and abs(l['y'] - cy) < 18 for l in lights):
             lights.append({'x': cx, 'y': cy, 'kind': 'red'})
 
-    # Hochbahn-Strecke: exakt auf der Oberkante der Betontrasse (auf 10px-Raster gemessen)
+    # Hochbahn-Strecke: exakt auf der Oberkante der Betontrasse (auf 10px-Raster gemessen,
+    # rechtes Ende am 30.11.2026 in der Vorschau nachgemessen – stieg dort zu steil an)
     monorail = [
-        [1665, 294, 1.04],
-        [1600, 312, 0.98],
-        [1520, 334, 0.91],
+        [1665, 302, 1.04],
+        [1600, 317, 0.98],
+        [1520, 335, 0.91],
         [1440, 354, 0.84],
         [1365, 373, 0.77],
         [1305, 391, 0.69],
