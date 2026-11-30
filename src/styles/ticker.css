@@ -16,14 +16,14 @@
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  /* Schiene 44 px: Rahmen oben/unten 9 px, Endkappen 23 px (Maßstab 44/106).
-     Dazwischen liegt die Glasfläche mit 26 px Höhe – Plakette, Status und
+  /* Schiene 38 px: Rahmen oben/unten 8 px, Endkappen 20 px (Maßstab 38/106).
+     Dazwischen liegt die Glasfläche mit 22 px Höhe – Plakette, Status und
      Pausentaste bleiben vollständig darauf, mit Luft zu den Endkappen. */
-  --rail-y: 9px;
-  --rail-x: 23px;
+  --rail-y: 8px;
+  --rail-x: 20px;
   --rail-gap: 5px;
-  min-height: 44px;
-  height: 44px;
+  min-height: 38px;
+  height: 38px;
   padding: 0 calc(var(--rail-x) + var(--rail-gap));
   margin: auto clamp(0.75rem, 2cqi, 1.75rem) var(--s-2);
   font-family: var(--f-text);
@@ -55,7 +55,7 @@
   justify-content: center;
   gap: 0.5rem;
   min-width: 124px;
-  height: 24px;
+  height: 22px;
   padding-inline: 11px 19px;
   font-family: var(--f-text);
   font-size: 0.95rem;
@@ -248,7 +248,7 @@
   display: grid;
   place-items: center;
   width: 22px;
-  height: 20px;
+  height: 18px;
   padding: 0;
   color: var(--ticker-dim);
   background: rgba(255, 255, 255, 0.05);
@@ -283,7 +283,7 @@
   }
   .ticker-badge {
     min-width: 70px;
-    height: 24px;
+    height: 22px;
     padding-inline: 8px 15px;
     font-size: 0.85rem;
     letter-spacing: 0.08em;
