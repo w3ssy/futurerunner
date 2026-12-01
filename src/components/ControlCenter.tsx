@@ -1,6 +1,8 @@
 import type { ControlCenterPayload, ControlCenterStorage } from '../../shared/types';
-import { formatTime, relativeAge } from '../format';
+import { count, formatTime, relativeAge } from '../format';
+import { sessionDelta } from '../sessionDelta';
 import { WarningIcon } from './Icons';
+import { SplitFlap } from './SplitFlap';
 
 interface Props {
   data: ControlCenterPayload | null;
@@ -61,12 +63,12 @@ export function ControlCenter({ data, error, loading, now }: Props) {
           <dl className="cc-kpis">
             <div className="cc-kpi">
               <dt>Tasks</dt>
-              <dd className="cc-value">{data.work.open}</dd>
+              <KpiValue id="open" value={data.work.open} />
               <dd className="cc-sub">+{data.work.new7d} neu</dd>
             </div>
             <div className="cc-kpi" data-alert={data.work.ticketsOpen > 0 || undefined}>
               <dt>Tickets</dt>
-              <dd className="cc-value">{data.work.ticketsOpen}</dd>
+              <KpiValue id="tickets" value={data.work.ticketsOpen} />
               <dd className="cc-sub">
                 {data.work.ticketsBySource.length
                   ? data.work.ticketsBySource.map((t) => `${shortSource(t.source)} ${t.count}`).join(' · ')
@@ -75,7 +77,7 @@ export function ControlCenter({ data, error, loading, now }: Props) {
             </div>
             <div className="cc-kpi">
               <dt>Erledigt</dt>
-              <dd className="cc-value">{data.work.done7d}</dd>
+              <KpiValue id="done7d" value={data.work.done7d} />
               <dd className="cc-sub">7 Tage</dd>
             </div>
           </dl>
@@ -96,6 +98,26 @@ export function ControlCenter({ data, error, loading, now }: Props) {
   );
 }
 
+/**
+ * Kennzahl als Fallblatt (läuft beim Laden durch, rollt bei Änderungen zum neuen Wert).
+ * Daneben die Änderung seit dem Öffnen des Dashboards: „+X“ oder „−X“, ohne Feuerwerk.
+ */
+function KpiValue({ id, value }: { id: string; value: number }) {
+  const delta = sessionDelta(`cc:${id}`, value);
+  return (
+    <dd className="cc-value">
+      <SplitFlap value={count(value)} />
+      {delta !== 0 ? (
+        <span className="cc-delta" data-dir={delta > 0 ? 'up' : 'down'} key={delta} title="Änderung seit dem Öffnen">
+          {delta > 0 ? '+' : '−'}
+          {count(Math.abs(delta))}
+          <span className="sr-only"> seit dem Öffnen</span>
+        </span>
+      ) : null}
+    </dd>
+  );
+}
+
 function StorageRow({ s }: { s: ControlCenterStorage }) {
   const lv = level(s.usagePercent);
   const pct = s.usagePercent;
@@ -106,7 +128,11 @@ function StorageRow({ s }: { s: ControlCenterStorage }) {
     <li className="cc-row" data-level={lv} title={detail}>
       <span className="cc-system">{s.system}</span>
       <span className="cc-bar" aria-hidden="true">
-        <span className="cc-fill" style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
+        {/* neuer key bei geänderten Werten: der Balken wächst erneut von 0 auf den Stand */}
+        <span key={`${s.usedGb}/${s.totalGb}`} className="cc-fill" style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
+        <span className="cc-bar-label">
+          {gbFmt.format(s.usedGb)} / {gbFmt.format(s.totalGb)} GB
+        </span>
       </span>
       <span className="cc-pct">
         {pct === null ? '–' : `${pctFmt.format(pct)} %`}

@@ -1571,11 +1571,35 @@
 }
 .cc-value {
   order: 0;
-  font-size: clamp(1.4rem, 1.1rem + 0.7vw, 1.9rem);
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: clamp(1.25rem, 1rem + 0.6vw, 1.65rem);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--c-ink);
+}
+/* Fallblätter etwas flacher als in der Signalleiste, damit die Zone kompakt bleibt */
+.cc-value .flap {
+  height: 1.18em;
+  line-height: 1.18em;
+}
+.cc-value .flap-sep {
+  line-height: 1.18em;
+}
+/* Änderung seit dem Öffnen: steigend in Signalorange, sinkend gedämpft */
+.cc-delta {
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--c-amber-ink);
+  text-shadow: 0 0 6px var(--c-amber-glow);
+  animation: gain-pop 0.6s var(--ease) both;
+}
+.cc-delta[data-dir='down'] {
+  color: var(--c-ink-dim);
+  text-shadow: none;
 }
 .cc-sub {
   order: 2;
@@ -1589,6 +1613,9 @@
 .cc-kpi[data-alert] .cc-value {
   color: var(--c-amber-ink);
 }
+.cc-kpi[data-alert] .flap-board {
+  --flap-ink: var(--c-amber-ink);
+}
 
 /* Speicher: eine Zeile je System */
 .cc-storage-wrap {
@@ -1598,11 +1625,11 @@
 }
 .cc-storage {
   display: grid;
-  gap: 0.1rem;
+  gap: 0.15rem;
 }
 .cc-row {
   display: grid;
-  grid-template-columns: minmax(4.5rem, 1fr) minmax(2.5rem, 1.2fr) 2.4rem;
+  grid-template-columns: minmax(4rem, 0.85fr) minmax(5.5rem, 1.5fr) 2.4rem;
   align-items: center;
   gap: var(--s-2);
   font-size: 0.82rem;
@@ -1615,18 +1642,56 @@
   text-overflow: ellipsis;
 }
 .cc-bar {
+  --fill: var(--c-ok);
   position: relative;
-  height: 0.45rem;
+  display: grid;
+  place-items: center;
+  height: 1.1rem;
   overflow: hidden;
-  border-radius: 2px;
-  background: var(--c-rule);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
+/* Füllung gedämpft mit dezenter Kante, damit die GB-Angabe darauf gut lesbar bleibt.
+   Wächst beim Laden und bei jeder Wertänderung (neuer key) von 0 auf den Stand. */
 .cc-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 2px;
-  background: var(--c-ok);
+  border-radius: 3px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fill) 46%, #0b1116), color-mix(in srgb, var(--fill) 30%, #0b1116));
+  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--fill) 70%, transparent);
+  animation: cc-fill-grow 1.1s var(--ease) both;
+}
+@keyframes cc-fill-grow {
+  from {
+    width: 0;
+  }
+}
+.cc-bar-label {
+  position: relative;
+  padding: 0 0.35rem;
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: clip;
+  color: #fff7e8;
+  /* dunkle Kontur rundum: lesbar auf Füllung und leerer Schiene */
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.95),
+    0 1px 2px rgba(0, 0, 0, 0.9),
+    0 0 6px rgba(0, 0, 0, 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-fill,
+  .cc-delta {
+    animation: none;
+  }
 }
 .cc-pct {
   font-variant-numeric: tabular-nums;
@@ -1634,15 +1699,15 @@
   color: var(--c-ink-dim);
 }
 /* Knapp ab 80 %, kritisch ab 90 % – zusätzlich zur Farbe fett bzw. als Text für Screenreader */
-.cc-row[data-level='warn'] .cc-fill {
-  background: var(--c-amber);
+.cc-row[data-level='warn'] .cc-bar {
+  --fill: var(--c-amber);
 }
 .cc-row[data-level='warn'] .cc-pct {
   color: var(--c-amber-ink);
   font-weight: 600;
 }
-.cc-row[data-level='crit'] .cc-fill {
-  background: var(--c-error);
+.cc-row[data-level='crit'] .cc-bar {
+  --fill: var(--c-error);
 }
 .cc-row[data-level='crit'] .cc-pct {
   color: var(--c-error);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SocialConnectionStatus, SocialMetric, SocialPayload, SocialPlatform } from '../../shared/types';
 import { count, formatTime } from '../format';
+import { sessionDelta } from '../sessionDelta';
 import { FollowersIcon, HeartIcon, InstagramIcon, TikTokIcon } from './Icons';
 import { Firework, FIREWORK_MS } from './Firework';
 import { SplitFlap } from './SplitFlap';
@@ -117,12 +118,6 @@ function Signal({ metric }: { metric: SocialMetric }) {
   );
 }
 
-/**
- * Erster Wert je Kennzahl, seit das Dashboard offen ist. Liegt außerhalb der Komponente,
- * damit ein Umschalten der Leiste (z. B. kurz „Fehler“) den Ausgangswert nicht zurücksetzt.
- */
-const baseline = new Map<string, number>();
-
 /** Wartet, bis die Fallblätter den neuen Wert erreicht haben, bevor das Feuerwerk startet. */
 const FIREWORK_DELAY_MS = 700;
 
@@ -132,8 +127,7 @@ const FIREWORK_DELAY_MS = 700;
  * dahinter (Zuwachs seit dem Öffnen).
  */
 function Figure({ id, value, unit, Icon }: { id: string; value: number; unit: string; Icon: typeof FollowersIcon }) {
-  if (!baseline.has(id)) baseline.set(id, value);
-  const gain = value - (baseline.get(id) ?? value);
+  const gain = sessionDelta(`social:${id}`, value);
 
   const last = useRef(value);
   const [bursts, setBursts] = useState<number[]>([]);
