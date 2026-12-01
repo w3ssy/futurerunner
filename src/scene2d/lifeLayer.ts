@@ -1,6 +1,7 @@
 import type { Flight } from '../../shared/types';
 import type { EventState } from '../world/calendar';
 import { META, railScaleAt, railTopAt } from './assets';
+import WINDOW_MAP from '../assets/scene2d/windows.json';
 import { createGulls, createSteam, type WildlifeEnv } from './wildlife';
 import { createBillboard } from './billboard';
 
@@ -42,6 +43,8 @@ export interface LifeFrameInput {
   /** Lufttemperatur in °C (für Dampffahnen); null = unbekannt */
   temperature: number | null;
   flights: Flight[] | null;
+  /** Basisbild-Key (z. B. nacht-klar) – bestimmt, welche Fenster-Karte gilt. */
+  plateKey?: string;
   event: EventState;
   onFireworkFlash?: (xPct: number, yPct: number, waterX: number) => void;
 }
@@ -137,15 +140,47 @@ interface ConfettiBit {
   near: boolean;
 }
 
+type Rgb = [number, number, number];
+
+/** Eine im Bild erkannte Fenster-Position samt Lebenszustand (an/aus, Flackern, Farbe). */
 interface LivingWindow {
   x: number;
   y: number;
   w: number;
   h: number;
-  phase: number;
-  period: number;
-  warm: boolean;
+  /** Fassadenfarbe ohne Licht (zum Zudecken) */
+  dark: Rgb;
+  /** 0 = ausgeschaltet, 1 = so wie im Bild */
+  on: number;
+  target: 0 | 1;
+  nextAt: number;
+  /** 0 = Originalfarbe, 1 = komplett umgefärbt */
+  tint: number;
+  tintTarget: number;
+  col: Rgb;
+  colTarget: Rgb;
+  kind: 'normal' | 'flicker' | 'tv';
+  /** Beginn und Ende eines Flacker-Schubs (nur kind = flicker) */
+  burstFrom: number;
+  burstTo: number;
+  seed: number;
 }
+
+const WINDOW_COLORS: Rgb[] = [
+  [255, 196, 120], // warmweiß
+  [255, 150, 70], // orange
+  [200, 228, 255], // kaltweiß
+  [110, 190, 255], // blau
+  [255, 90, 200], // magenta
+  [150, 255, 190], // grün
+  [190, 130, 255], // violett
+];
+const TV_COLORS: Rgb[] = [
+  [90, 150, 255],
+  [170, 110, 255],
+  [220, 235, 255],
+  [255, 100, 190],
+];
 
 const W = META.width;
 const H = META.height;
@@ -312,35 +347,27 @@ export function demoFlights2d(): Flight[] {
   });
 }
 
-/** Dezente Skyline-Fenster, die abends/nachts ganz ruhig aufleuchten oder erlöschen. */
-function buildLivingWindows(): LivingWindow[] {
-  const rnd = makeSeeded(9021);
-  // Handverlesene Hochhaus-Fassaden-Rechtecke in 1920×1072 (nur auf Gebäuden, nie im Himmel)
-  const towers: [number, number, number, number][] = [
-    [406, 485, 58, 95],   // links-mitte Büroblock
-    [495, 420, 42, 145],  // linker Turm 1
-    [544, 435, 38, 120],  // linker Turm 2
-    [612, 345, 52, 195],  // hoher linker Hauptturm
-    [820, 460, 40, 90],   // Mittel-Skyline
-    [955, 385, 34, 120],  // blau-gekrönter Turm links vom Dom
-    [1305, 225, 46, 140], // hoher Turm rechts vom Dom
-    [1505, 165, 58, 155], // höchster Turm rechts
-  ];
-  const out: LivingWindow[] = [];
-  for (const [tx, ty, tw, th] of towers) {
-    for (let k = 0; k < 4; k++) {
-      out.push({
-        x: tx + 6 + rnd() * (tw - 12),
-        y: ty + 8 + rnd() * (th - 16),
-        w: 3.5 + rnd() * 2.5,
-        h: 2.2 + rnd() * 1.8,
-        phase: rnd() * 100,
-        period: 16 + rnd() * 28,
-        warm: rnd() > 0.25,
-      });
-    }
-  }
-  return out;
+/** Fenster-Karte eines Basisbildes (per scripts/build-windows.py aus dem Bild erkannt) in Lebens-Objekte wandeln. */
+function buildLivingWindows(plateKey: string, rnd: () => number): LivingWindow[] {
+  const map = (WINDOW_MAP as unknown as Record<string, [number, number, number, number, Rgb, Rgb][]>)[plateKey] ?? [];
+  return map.map(([x, y, w, h, , dark]) => {
+    const r = rnd();
+    return {
+      x, y, w, h, dark,
+      on: 1,
+      target: 1 as const,
+      // verteilt starten, damit gleich Bewegung im Bild ist
+      nextAt: rnd() * 40,
+      tint: 0,
+      tintTarget: 0,
+      col: WINDOW_COLORS[0],
+      colTarget: WINDOW_COLORS[0],
+      kind: r < 0.09 ? ('flicker' as const) : r < 0.15 ? ('tv' as const) : ('normal' as const),
+      burstFrom: 0,
+      burstTo: 0,
+      seed: rnd() * 1000,
+    };
+  });
 }
 
 export interface SceneSprites {
@@ -526,7 +553,8 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
   const seenFlights = new Map<string, number>();
 
   // Fenster & Lichter
-  const windows = buildLivingWindows();
+  let windows: LivingWindow[] = [];
+  let windowKey = '';
   const beacons = META.lights.map((l) => ({
     ...l,
     dur: l.kind === 'red' ? 2.6 + rnd() * 1.2 : 4.0 + rnd() * 1.4,
@@ -1505,7 +1533,8 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
 
   // ── Zeichnen: Pass 3 (Lichter, Fenster, Weihnachts-Glow) ──────────────────
 
-  function drawBeaconsAndWindows(c: CanvasRenderingContext2D, t: number, night: number) {
+  function drawBeaconsAndWindows(c: CanvasRenderingContext2D, t: number, night: number, plateKey: string) {
+    drawWindows(c, t, night, plateKey);
     const op = 0.2 + 0.8 * night;
     if (op <= 0.05) return;
     c.save();
@@ -1539,15 +1568,92 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
       c.fill();
     }
 
-    // Lebendige Skyline-Fenster (nur bei Dämmerung/Nacht)
-    if (night > 0.3) {
-      for (const win of windows) {
-        const wave = Math.sin(((t + win.phase) / win.period) * Math.PI * 2);
-        const lit = Math.max(0, (wave - 0.2) / 0.8);
-        if (lit <= 0.02) continue;
-        const a = lit * 0.55 * night;
-        c.fillStyle = win.warm ? `rgba(255, 206, 128, ${a.toFixed(3)})` : `rgba(185, 224, 255, ${(a * 0.75).toFixed(3)})`;
-        c.fillRect(win.x, win.y, win.w, win.h);
+    c.restore();
+  }
+
+  // ── Lebendige Skyline-Fenster: einzeln zudecken, aufdecken, flackern, umfärben ──
+  const smooth01 = (v: number) => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
+  const lerpRgb = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const rgba = (c: Rgb, a: number) => `rgba(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0}, ${a.toFixed(3)})`;
+  let lastWinT = 0;
+  let nextWave = 0;
+
+  function drawWindows(c: CanvasRenderingContext2D, t: number, night: number, plateKey: string) {
+    const fx = smooth01((night - 0.3) / 0.4);
+    if (windowKey !== plateKey) {
+      windowKey = plateKey;
+      windows = buildLivingWindows(plateKey, rnd);
+    }
+    const dt = Math.min(0.25, Math.max(0, t - lastWinT));
+    lastWinT = t;
+    if (fx <= 0.01 || !windows.length) return;
+
+    // Welle: ein Fenster löst in der Nachbarschaft nacheinander Schaltvorgänge aus (Licht geht „durchs Haus")
+    if (t >= nextWave) {
+      nextWave = t + 12 + rnd() * 20;
+      const o = windows[(rnd() * windows.length) | 0];
+      const reach = 60 + rnd() * 60;
+      for (const w of windows) {
+        const d = Math.hypot(w.x - o.x, (w.y - o.y) * 0.8);
+        if (d < reach) w.nextAt = Math.min(w.nextAt, t + d / 55 + rnd() * 0.3);
+      }
+    }
+
+    c.save();
+    for (const w of windows) {
+      // Neuer Schaltzeitpunkt: Licht aus/an, ggf. neue Farbe oder Flacker-Schub
+      if (t >= w.nextAt) {
+        w.target = w.target ? 0 : 1;
+        if (w.kind === 'tv') {
+          w.nextAt = t + (w.target ? 18 + rnd() * 45 : 8 + rnd() * 30);
+          w.tintTarget = w.target ? 1 : 0;
+        } else {
+          // lange an, kürzer aus – so bleibt die Skyline überwiegend hell
+          w.nextAt = t + (w.target ? 15 + rnd() * 75 : 5 + rnd() * 25);
+          if (w.target && rnd() < 0.4) {
+            w.tintTarget = 1;
+            w.colTarget = WINDOW_COLORS[(rnd() * WINDOW_COLORS.length) | 0];
+          } else if (w.target && rnd() < 0.4) {
+            w.tintTarget = 0;
+          }
+        }
+        if (w.kind === 'flicker' && w.target) {
+          w.burstFrom = t + 2 + rnd() * 15;
+          w.burstTo = w.burstFrom + 0.7 + rnd() * 1.6;
+        }
+      }
+      // Flacker-Schübe wiederholen sich auch bei dauerhaft brennendem Licht
+      if (w.kind === 'flicker' && w.target && t > w.burstTo) {
+        w.burstFrom = t + 8 + rnd() * 40;
+        w.burstTo = w.burstFrom + 0.7 + rnd() * 1.6;
+      }
+
+      w.on += (w.target - w.on) * Math.min(1, dt * (w.target ? 2.4 : 1.6));
+      w.tint += (w.tintTarget - w.tint) * Math.min(1, dt * 1.8);
+      if (w.tint > 0.01) w.col = lerpRgb(w.col, w.colTarget, Math.min(1, dt * 2.2));
+
+      let on = w.on;
+      let col = w.col;
+      if (w.kind === 'tv' && w.tint > 0.01) {
+        // Fernsehlicht: weich wechselnde Blau-/Violett-Töne mit flackernder Helligkeit
+        const k = (t * 0.35 + w.seed) % TV_COLORS.length;
+        const i = Math.floor(k);
+        col = lerpRgb(TV_COLORS[i], TV_COLORS[(i + 1) % TV_COLORS.length], smooth01(k - i));
+        on *= 0.7 + 0.3 * Math.sin(t * 9 + w.seed * 3) * Math.sin(t * 2.3 + w.seed);
+      } else if (w.kind === 'flicker' && t >= w.burstFrom && t <= w.burstTo) {
+        // Kaputte Leuchtstoffröhre: schnelles unregelmäßiges An/Aus
+        const n = Math.sin(Math.floor(t * 22) * 12.9898 + w.seed) * 43758.5453;
+        on *= n - Math.floor(n) > 0.45 ? 1 : 0.05;
+      }
+
+      const coverA = Math.max(1 - on, w.tint) * fx;
+      if (coverA < 0.02) continue;
+      c.fillStyle = rgba(w.dark, Math.min(0.94, coverA * 0.94));
+      c.fillRect(w.x - 1, w.y - 1, w.w + 2, w.h + 2);
+      const glowA = w.tint * on * fx;
+      if (glowA > 0.02) {
+        c.fillStyle = rgba(col, 0.82 * glowA);
+        c.fillRect(w.x, w.y, w.w, w.h);
       }
     }
     c.restore();
@@ -1765,7 +1871,7 @@ export function createLifeLayer(canvas: HTMLCanvasElement): LifeLayer {
 
       // ── Pass 3: Vordergrund (Dachbaken, Fenster, Katze auf Geländer, naher Niederschlag, Events) ──
       ctx.setTransform(s, 0, 0, s, ox, oy);
-      drawBeaconsAndWindows(ctx, input.t, input.night);
+      drawBeaconsAndWindows(ctx, input.t, input.night, input.plateKey ?? '');
       drawGarlands(ctx, input.t, input.event.garlands, input.night);
       steam.drawNear(ctx, wild);
       drawCat(ctx, input.night);

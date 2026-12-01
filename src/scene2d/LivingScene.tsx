@@ -430,6 +430,7 @@ export function LivingScene({
           windStrength: smooth.windStrength,
           temperature: cur.temperature,
           flights: cur.flights,
+          plateKey: cur.look.plateKey,
           event: cur.event,
           onFireworkFlash,
         });
