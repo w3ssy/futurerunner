@@ -4,7 +4,6 @@ import { count, formatTime } from '../format';
 const PLATFORM: Record<SocialPlatform, string> = {
   instagram: 'Instagram',
   tiktok: 'TikTok',
-  x: 'X',
 };
 
 /** Status immer mit Symbol und Text, nie nur über die Farbe. */
@@ -72,24 +71,30 @@ function StatusText({ status, time }: { status: SocialConnectionStatus; time?: s
 
 function Signal({ metric }: { metric: SocialMetric }) {
   return (
-    <li className="signal" data-status={metric.status} title={metric.account ?? undefined}>
+    <li className="signal" data-status={metric.status} title={[metric.account, metric.message].filter(Boolean).join(' · ') || undefined}>
       <span className="signal-name">{PLATFORM[metric.platform]}</span>
-      {metric.followers !== null ? (
-        <span className="signal-number">
-          {count(metric.followers)}
-          <span className="sr-only"> Follower</span>
-        </span>
-      ) : null}
+      {metric.account && metric.followers !== null ? <span className="signal-account">{metric.account}</span> : null}
+      {metric.followers !== null ? <Figure value={metric.followers} unit="Follower" /> : null}
+      {metric.likes !== null ? <Figure value={metric.likes} unit="Likes" /> : null}
       <StatusText status={metric.status} time={metric.timestamp} />
     </li>
   );
 }
 
+function Figure({ value, unit }: { value: number; unit: string }) {
+  return (
+    <span className="signal-figure">
+      <span className="signal-number">{count(value)}</span> <span className="signal-unit">{unit}</span>
+    </span>
+  );
+}
+
 function placeholders(): SocialMetric[] {
-  return (['instagram', 'tiktok', 'x'] as const).map((platform) => ({
+  return (['instagram', 'tiktok'] as const).map((platform) => ({
     platform,
     account: null,
     followers: null,
+    likes: null,
     timestamp: null,
     status: 'not_connected',
     source: 'none',

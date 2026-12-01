@@ -292,6 +292,19 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.signal-account {
+  font-size: var(--fs-xs);
+  color: var(--c-ink-dim);
+}
+.signal-figure {
+  white-space: nowrap;
+}
+.signal-unit {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--c-ink-dim);
+}
 .signal-state {
   color: var(--c-ink-dim);
 }

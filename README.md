@@ -1,6 +1,6 @@
 # Futurerunner
 
-Privates, passwortgeschütztes Start-Terminal im Stil eines Auto-HUD: Uhrzeit, Wetter und Schnee für Köln-Deutz, die Top-Beiträge von Hacker News, Orbit TV (ISS-Livebilder, Raketenstarts, Replays) und Social-Signale (Instagram, TikTok, X).
+Privates, passwortgeschütztes Start-Terminal im Stil eines Auto-HUD: Uhrzeit, Wetter und Schnee für Köln-Deutz, die Top-Beiträge von Hacker News, Orbit TV (ISS-Livebilder, Raketenstarts, Replays) und Social-Signale (Instagram, TikTok).
 Frontend mit React, TypeScript und Vite. Ein einzelner Fastify-Dienst übernimmt Login, API, Wetter- und News-Abruf und liefert im Betrieb auch das gebaute Frontend aus. Es gibt keine Datenbank.
 
 ## Lokale Entwicklung
@@ -133,17 +133,24 @@ Größenordnung beim Wetter: höchstens etwa 144 Abrufe pro Tag, egal wie viele 
 
 Neue Social-Anbieter werden in `createSocialService` automatisch in `CachedProvider` eingepackt und erben diesen Schutz.
 
-## Social-Anbindung (offen)
+## Social-Anbindung
 
 Alle Plattformen nutzen dasselbe Format `SocialMetric` aus [shared/types.ts](shared/types.ts):
 
 ```ts
-{ platform: 'instagram' | 'tiktok' | 'x', account: string | null, followers: number | null,
+{ platform: 'instagram' | 'tiktok', account: string | null, followers: number | null, likes: number | null,
   timestamp: string | null, status: 'not_connected' | 'connected' | 'demo' | 'error',
   source: 'none' | 'demo' | 'api' | 'n8n', message: string | null }
 ```
 
-Ein neuer Anbieter setzt das Interface `SocialProvider` in [server/social.ts](server/social.ts) um und wird in `createSocialService` registriert. Daten von außen, etwa von einem n8n-Workflow, werden mit `parseSocialMetric` geprüft. Noch keine Plattform ist angebunden, im Normalbetrieb zeigt die Leiste deshalb „Nicht verbunden“.
+Ein neuer Anbieter setzt das Interface `SocialProvider` in [server/social.ts](server/social.ts) um und wird in `createSocialService` registriert. Daten von außen, etwa von einem n8n-Workflow, werden mit `parseSocialMetric` geprüft. Beide Plattformen haben einen eigenen Abruf ohne API-Schlüssel, ohne Drittanbieter und ohne KI. Sie lesen die öffentliche Profilseite, ein leerer Kontoname bedeutet „Nicht verbunden“:
+
+| Variable | Abruf | Zahlen |
+| --- | --- | --- |
+| `TIKTOK_ACCOUNT` | [server/tiktok.ts](server/tiktok.ts): JSON `__UNIVERSAL_DATA_FOR_REHYDRATION__` auf `tiktok.com/@konto` | Follower, Likes |
+| `INSTAGRAM_ACCOUNT` | [server/instagram.ts](server/instagram.ts): Vorschau-Zeile `og:description` auf `instagram.com/konto/` | Follower (ab ca. 10.000 von Instagram gerundet) |
+
+Das sind keine offiziellen Schnittstellen. Ändert die Plattform ihre Seite oder sperrt sie Abrufe, zeigt die Leiste den letzten Stand bzw. „Fehler“.
 
 ## Grafiken
 

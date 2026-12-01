@@ -5,13 +5,15 @@ import type {
   SocialPlatform,
   SocialSource,
 } from '../shared/types.js';
+import { InstagramProvider } from './instagram.js';
+import { TikTokProvider } from './tiktok.js';
 
-export const PLATFORMS: readonly SocialPlatform[] = ['instagram', 'tiktok', 'x'];
+export const PLATFORMS: readonly SocialPlatform[] = ['instagram', 'tiktok'];
 
 /**
  * Schnittstelle für alle Social-Anbieter.
- * Künftige Implementierungen (z. B. Instagram Graph API, TikTok Display API,
- * X API oder ein n8n-Webhook, der Zahlen liefert) setzen nur diese Methode um
+ * Künftige Implementierungen (z. B. Instagram Graph API, TikTok-Profilseite
+ * oder ein n8n-Webhook, der Zahlen liefert) setzen nur diese Methode um
  * und geben ein SocialMetric im gemeinsamen Format zurück.
  */
 export interface SocialProvider {
@@ -28,6 +30,7 @@ export class NotConnectedProvider implements SocialProvider {
       platform: this.platform,
       account: null,
       followers: null,
+      likes: null,
       timestamp: null,
       status: 'not_connected',
       source: 'none',
@@ -36,10 +39,9 @@ export class NotConnectedProvider implements SocialProvider {
   }
 }
 
-const DEMO_VALUES: Record<SocialPlatform, { account: string; followers: number }> = {
-  instagram: { account: '@demo.konto', followers: 1284 },
-  tiktok: { account: '@demo.konto', followers: 356 },
-  x: { account: '@demo_konto', followers: 912 },
+const DEMO_VALUES: Record<SocialPlatform, { account: string; followers: number; likes: number | null }> = {
+  instagram: { account: '@demo.konto', followers: 1284, likes: null },
+  tiktok: { account: '@demo.konto', followers: 356, likes: 4210 },
 };
 
 /** Nur bei SOCIAL_DEMO_MODE=true. Werte sind fiktiv und als Demo gekennzeichnet. */
@@ -55,6 +57,7 @@ export class DemoProvider implements SocialProvider {
       platform: this.platform,
       account: v.account,
       followers: v.followers,
+      likes: v.likes,
       timestamp: new Date(this.now()).toISOString(),
       status: 'demo',
       source: 'demo',
@@ -78,6 +81,8 @@ export function parseSocialMetric(input: unknown): SocialMetric | null {
   if (!SOURCES.includes(o.source as SocialSource)) return null;
   const followers = o.followers;
   if (followers !== null && !(typeof followers === 'number' && Number.isInteger(followers) && followers >= 0)) return null;
+  const likes = o.likes ?? null;
+  if (likes !== null && !(typeof likes === 'number' && Number.isInteger(likes) && likes >= 0)) return null;
   const account = o.account;
   if (account !== null && (typeof account !== 'string' || account.length > 100)) return null;
   const ts = o.timestamp;
@@ -88,6 +93,7 @@ export function parseSocialMetric(input: unknown): SocialMetric | null {
     platform: o.platform as SocialPlatform,
     account: account as string | null,
     followers: followers as number | null,
+    likes: likes as number | null,
     timestamp: ts as string | null,
     status: o.status as SocialConnectionStatus,
     source: o.source as SocialSource,
@@ -172,6 +178,7 @@ export class SocialService {
             platform: this.providers[i].platform,
             account: null,
             followers: null,
+            likes: null,
             timestamp: null,
             status: 'error',
             source: 'none',
@@ -182,9 +189,25 @@ export class SocialService {
   }
 }
 
-export function createSocialService(demoMode: boolean, cache: CacheOptions): SocialService {
-  // Hier werden später echte Anbieter (API, n8n) statt NotConnectedProvider eingesetzt.
-  const providers = PLATFORMS.map((p) => (demoMode ? new DemoProvider(p, cache.now) : new NotConnectedProvider(p)));
+export interface SocialSources {
+  /** Eigener TikTok-Abruf (öffentliche Profilseite); null = nicht eingerichtet */
+  tiktok: { account: string; timeoutMs: number } | null;
+  /** Eigener Instagram-Abruf (öffentliche Profilseite); null = nicht eingerichtet */
+  instagram?: { account: string; timeoutMs: number } | null;
+  fetchImpl?: typeof fetch;
+}
+
+export function createSocialService(demoMode: boolean, cache: CacheOptions, sources: SocialSources = { tiktok: null }): SocialService {
+  const real = (p: SocialPlatform): SocialProvider => {
+    if (p === 'tiktok' && sources.tiktok) {
+      return new TikTokProvider({ ...sources.tiktok, fetchImpl: sources.fetchImpl, now: cache.now });
+    }
+    if (p === 'instagram' && sources.instagram) {
+      return new InstagramProvider({ ...sources.instagram, fetchImpl: sources.fetchImpl, now: cache.now });
+    }
+    return new NotConnectedProvider(p);
+  };
+  const providers = PLATFORMS.map((p) => (demoMode ? new DemoProvider(p, cache.now) : real(p)));
   return new SocialService(
     providers.map((p) => new CachedProvider(p, cache)),
     demoMode,

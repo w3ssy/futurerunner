@@ -90,7 +90,11 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     ? new ControlCenterService({ ...config.controlCenter, fetchImpl: deps.fetchImpl, now, log: app.log })
     : null;
   const flights = config.flights.enabled ? new FlightsService({ ...config.flights, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
-  const social = deps.socialService ?? createSocialService(config.socialDemoMode, { ...config.social, now, log: app.log });
+  const social = deps.socialService ?? createSocialService(
+      config.socialDemoMode,
+      { cacheTtlMs: config.social.cacheTtlMs, retryAfterFailureMs: config.social.retryAfterFailureMs, now, log: app.log },
+      { tiktok: config.social.tiktok, instagram: config.social.instagram, fetchImpl: deps.fetchImpl },
+    );
 
   const sweeper = setInterval(() => {
     sessions.sweep();

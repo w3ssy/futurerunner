@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { buildApp, SESSION_COOKIE } from './app.js';
 import { loadConfig } from './config.js';
 import { hashPassword } from './password.js';
+import { instagramPage } from './instagram.test.js';
+import { tiktokPage } from './tiktok.test.js';
 import { CachedProvider, parseSocialMetric, type SocialProvider } from './social.js';
 import { parseNewsItem } from './news.js';
 import type { NewsPayload, SocialMetric, SocialPayload, WeatherPayload } from '../shared/types.js';
@@ -60,6 +62,7 @@ interface Harness {
   clock: { t: number };
   upstream: { ok: boolean; calls: number };
   hn: { ok: boolean; calls: number; refreshes: number };
+  tiktok: { calls: number };
   dataDir: string;
 }
 
@@ -67,9 +70,17 @@ async function setup(env: Record<string, string> = {}): Promise<Harness> {
   const clock = { t: START };
   const upstream = { ok: true, calls: 0 };
   const hn = { ok: true, calls: 0, refreshes: 0 };
+  const tiktok = { calls: 0 };
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = String(input);
     if (url.startsWith('https://ll.test')) return Response.json({ count: 0, results: [] });
+    if (url.startsWith('https://www.instagram.com/')) {
+      return new Response(instagramPage('daniel_westermann', '251'), { status: 200, headers: { 'content-type': 'text/html' } });
+    }
+    if (url.startsWith('https://www.tiktok.com/@')) {
+      tiktok.calls++;
+      return new Response(tiktokPage('catvolunteergermany', 81, 1357), { status: 200, headers: { 'content-type': 'text/html' } });
+    }
     if (url.startsWith('https://hn.test')) {
       hn.calls++;
       if (url.endsWith('/topstories.json')) hn.refreshes++;
@@ -96,7 +107,7 @@ async function setup(env: Record<string, string> = {}): Promise<Harness> {
   });
   config.login.failureDelayMs = 0;
   const app = await buildApp(config, { fetchImpl, now: () => clock.t, logger: false });
-  return { app, clock, upstream, hn, dataDir: config.dataDir };
+  return { app, clock, upstream, hn, tiktok, dataDir: config.dataDir };
 }
 
 async function login(app: Harness['app'], password = PASSWORD, headers: Record<string, string> = {}) {
@@ -255,7 +266,7 @@ test('Social: Normalbetrieb „Nicht verbunden“, Demo nur ausdrücklich', asyn
   let cookie = sessionCookie(await login(normal.app));
   const s = (await normal.app.inject({ url: '/api/social', headers: { cookie } })).json<SocialPayload>();
   assert.equal(s.demoMode, false);
-  assert.deepEqual(s.items.map((i) => i.platform), ['instagram', 'tiktok', 'x']);
+  assert.deepEqual(s.items.map((i) => i.platform), ['instagram', 'tiktok']);
   assert.ok(s.items.every((i) => i.status === 'not_connected' && i.followers === null));
 
   const demo = await setup({ SOCIAL_DEMO_MODE: 'true' });
@@ -265,8 +276,40 @@ test('Social: Normalbetrieb „Nicht verbunden“, Demo nur ausdrücklich', asyn
   assert.ok(d.items.every((i) => i.status === 'demo' && typeof i.followers === 'number'));
 });
 
+test('Social: TikTok-Konto liefert echte Follower und Likes über /api/social', async () => {
+  const { app, tiktok } = await setup({ TIKTOK_ACCOUNT: '@catvolunteergermany' });
+  const cookie = sessionCookie(await login(app));
+  const s = (await app.inject({ url: '/api/social', headers: { cookie } })).json<SocialPayload>();
+  const t = s.items.find((i) => i.platform === 'tiktok');
+  assert.ok(t);
+  assert.equal(t.status, 'connected');
+  assert.equal(t.account, '@catvolunteergermany');
+  assert.equal(t.followers, 81);
+  assert.equal(t.likes, 1357);
+  assert.ok(s.items.filter((i) => i.platform !== 'tiktok').every((i) => i.status === 'not_connected'));
+  await app.inject({ url: '/api/social', headers: { cookie } });
+  assert.equal(tiktok.calls, 1, 'zweiter Aufruf kommt aus dem Cache');
+});
+
+test('Social: Instagram-Konto liefert echte Follower über /api/social', async () => {
+  const { app } = await setup({ INSTAGRAM_ACCOUNT: 'daniel_westermann', TIKTOK_ACCOUNT: '@catvolunteergermany' });
+  const cookie = sessionCookie(await login(app));
+  const s = (await app.inject({ url: '/api/social', headers: { cookie } })).json<SocialPayload>();
+  const ig = s.items.find((i) => i.platform === 'instagram');
+  assert.ok(ig);
+  assert.equal(ig.status, 'connected');
+  assert.equal(ig.account, '@daniel_westermann');
+  assert.equal(ig.followers, 251);
+  assert.equal(s.items.find((i) => i.platform === 'tiktok')?.followers, 81);
+  await assert.rejects(setup({ INSTAGRAM_ACCOUNT: 'kein name!' }), /INSTAGRAM_ACCOUNT/);
+});
+
+test('Social: ungültiger TIKTOK_ACCOUNT wird beim Start abgelehnt', async () => {
+  await assert.rejects(setup({ TIKTOK_ACCOUNT: 'kein gültiger name!' }), /TIKTOK_ACCOUNT/);
+});
+
 test('Social: Validierung des gemeinsamen Formats', () => {
-  const valid = { platform: 'x', account: '@a', followers: 3, timestamp: '2026-12-01T10:00:00Z', status: 'connected', source: 'n8n', message: null };
+  const valid = { platform: 'instagram', account: '@a', followers: 3, timestamp: '2026-12-01T10:00:00Z', status: 'connected', source: 'n8n', message: null };
   assert.ok(parseSocialMetric(valid));
   assert.equal(parseSocialMetric({ ...valid, platform: 'myspace' }), null);
   assert.equal(parseSocialMetric({ ...valid, followers: -1 }), null);
@@ -324,11 +367,11 @@ test('Abrufschutz Social: Cache, Bündelung, Wartezeit und letzter Stand bei Feh
   let calls = 0;
   let fail = false;
   const inner: SocialProvider = {
-    platform: 'x',
+    platform: 'instagram',
     async fetchMetric(): Promise<SocialMetric> {
       calls++;
       if (fail) throw new Error('API down');
-      return { platform: 'x', account: '@a', followers: 100 + calls, timestamp: new Date(clock.t).toISOString(), status: 'connected', source: 'api', message: null };
+      return { platform: 'instagram', account: '@a', followers: 100 + calls, timestamp: new Date(clock.t).toISOString(), status: 'connected', source: 'api', message: null };
     },
   };
   const p = new CachedProvider(inner, { cacheTtlMs: 900_000, retryAfterFailureMs: 300_000, now: () => clock.t });

@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 import { isValidPasswordHash } from './password.js';
+import { normalizeInstagramAccount } from './instagram.js';
+import { normalizeTikTokAccount } from './tiktok.js';
 
 export interface AppConfig {
   isProduction: boolean;
@@ -88,6 +90,10 @@ export interface AppConfig {
   social: {
     cacheTtlMs: number;
     retryAfterFailureMs: number;
+    /** Eigener TikTok-Abruf; null = TIKTOK_ACCOUNT nicht gesetzt */
+    tiktok: { account: string; timeoutMs: number } | null;
+    /** Eigener Instagram-Abruf; null = INSTAGRAM_ACCOUNT nicht gesetzt */
+    instagram: { account: string; timeoutMs: number } | null;
   };
   /** Verzeichnis mit dem gebauten Frontend (nur wenn vorhanden). */
   staticDir: string | null;
@@ -247,6 +253,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     social: {
       cacheTtlMs: num(env.SOCIAL_CACHE_SECONDS, 900, problems, 'SOCIAL_CACHE_SECONDS', 300) * 1000,
       retryAfterFailureMs: num(env.SOCIAL_RETRY_SECONDS, 300, problems, 'SOCIAL_RETRY_SECONDS', 60) * 1000,
+      tiktok: env.TIKTOK_ACCOUNT?.trim()
+        ? {
+            account: env.TIKTOK_ACCOUNT.trim(),
+            timeoutMs: num(env.TIKTOK_TIMEOUT_SECONDS, 15, problems, 'TIKTOK_TIMEOUT_SECONDS', 1) * 1000,
+          }
+        : null,
+      instagram: env.INSTAGRAM_ACCOUNT?.trim()
+        ? {
+            account: env.INSTAGRAM_ACCOUNT.trim(),
+            timeoutMs: num(env.INSTAGRAM_TIMEOUT_SECONDS, 15, problems, 'INSTAGRAM_TIMEOUT_SECONDS', 1) * 1000,
+          }
+        : null,
     },
     staticDir,
     logLevel: env.LOG_LEVEL?.trim() || 'info',
@@ -254,6 +272,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
 
   for (const [name, id] of [['TV_SEN_VIDEO_ID', config.tv.senVideoId], ['TV_NASA_VIDEO_ID', config.tv.nasaVideoId]] as const) {
     if (!/^[\w-]{11}$/.test(id)) problems.push(`${name} ist keine YouTube-Video-ID (11 Zeichen, ist: "${id}")`);
+  }
+  if (config.social.tiktok && !normalizeTikTokAccount(config.social.tiktok.account)) {
+    problems.push(`TIKTOK_ACCOUNT ist kein gültiger TikTok-Name (ist: "${config.social.tiktok.account}")`);
+  }
+  if (config.social.instagram && !normalizeInstagramAccount(config.social.instagram.account)) {
+    problems.push(`INSTAGRAM_ACCOUNT ist kein gültiger Instagram-Name (ist: "${config.social.instagram.account}")`);
   }
   // Free-Tier der Launch Library: 15 Anfragen pro Stunde für alle Endpunkte zusammen
   if (config.tv.maxLl2RequestsPerHour > 15) problems.push('LL2_MAX_REQUESTS_PER_HOUR darf höchstens 15 sein (Limit der Launch Library)');

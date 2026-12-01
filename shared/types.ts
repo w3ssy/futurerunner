@@ -86,7 +86,7 @@ export interface ApiError {
 
 // ── Social ───────────────────────────────────────────────────────────────
 
-export type SocialPlatform = 'instagram' | 'tiktok' | 'x';
+export type SocialPlatform = 'instagram' | 'tiktok';
 
 export type SocialConnectionStatus = 'not_connected' | 'connected' | 'demo' | 'error';
 
@@ -102,6 +102,8 @@ export interface SocialMetric {
   /** Kontoname inkl. @, null wenn nicht verbunden. */
   account: string | null;
   followers: number | null;
+  /** Gesamt-Likes des Kontos (z. B. TikTok „Herzen“), null wenn nicht verfügbar. */
+  likes: number | null;
   /** Zeitpunkt, zu dem die Zahl beim Anbieter erhoben wurde (ISO), null wenn unbekannt. */
   timestamp: string | null;
   status: SocialConnectionStatus;
