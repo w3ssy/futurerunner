@@ -16,6 +16,7 @@ export interface TvOptions {
   nasaVideoId: string;
   /** Optional. Ohne Schlüssel bleibt AUTO bei der ISS. */
   youtubeApiKey: string | null;
+  youtubeReferer?: string | null;
   ll2BaseUrl: string;
   /** Normales Abrufintervall für kommende Starts. */
   upcomingIntervalMs: number;
@@ -341,7 +342,10 @@ export class TvService {
     this.opts.log?.info({ provider: 'youtube', videos: list.length }, 'Externer Abruf');
     try {
       const res = await this.fetchImpl(`https://www.googleapis.com/youtube/v3/videos?${params}`, {
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(this.opts.youtubeReferer ? { referer: this.opts.youtubeReferer } : {}),
+        },
         signal: AbortSignal.timeout(this.opts.timeoutMs),
       });
       if (res.status === 403 || res.status === 429) {

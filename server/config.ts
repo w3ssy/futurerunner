@@ -69,6 +69,8 @@ export interface AppConfig {
     senVideoId: string;
     nasaVideoId: string;
     youtubeApiKey: string | null;
+    /** Optional: Referer für Schlüssel mit HTTP-Referrer-Einschränkung (z. B. https://future.smop.fail/). */
+    youtubeReferer: string | null;
     ll2BaseUrl: string;
     upcomingIntervalMs: number;
     previousIntervalMs: number;
@@ -229,6 +231,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       senVideoId: env.TV_SEN_VIDEO_ID?.trim() || 'fO9e9jnhYK8',
       nasaVideoId: env.TV_NASA_VIDEO_ID?.trim() || 'ROboUHfPUrU',
       youtubeApiKey: env.YOUTUBE_API_KEY?.trim() || null,
+      youtubeReferer: env.YOUTUBE_REFERER?.trim() || null,
       ll2BaseUrl: (env.LL2_API_URL?.trim() || 'https://ll.thespacedevs.com/2.3.0').replace(/\/+$/, ''),
       upcomingIntervalMs: num(env.LL2_UPCOMING_SECONDS, 900, problems, 'LL2_UPCOMING_SECONDS', 600) * 1000,
       previousIntervalMs: num(env.LL2_PREVIOUS_SECONDS, 3600, problems, 'LL2_PREVIOUS_SECONDS', 1800) * 1000,

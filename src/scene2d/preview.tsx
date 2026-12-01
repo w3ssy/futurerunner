@@ -253,9 +253,15 @@ function Preview() {
   const [showFlights, setShowFlights] = useState(true);
   const [batMode, setBatMode] = useState<'auto' | 'on' | 'off'>('on');
   const [social, setSocial] = useState({ ig: 251, ttFollowers: 81, ttLikes: 1357 });
-  /** Zufälliger Zuwachs auf allen Kennzahlen – löst Fallblätter, Feuerwerk und „+X“ aus. */
+  /** Welche Kanäle das Feuerwerk-Test-Knopf steigen lässt. */
+  const [fwOn, setFwOn] = useState({ ig: true, ttFollowers: true, ttLikes: true });
+  /** Zufälliger Zuwachs auf den gewählten Kennzahlen – löst Fallblätter, Feuerwerk und „+X“ aus. */
   const fireworkTest = () =>
-    setSocial((s) => ({ ig: s.ig + rnd(1, 3), ttFollowers: s.ttFollowers + rnd(1, 2), ttLikes: s.ttLikes + rnd(2, 12) }));
+    setSocial((s) => ({
+      ig: s.ig + (fwOn.ig ? rnd(1, 3) : 0),
+      ttFollowers: s.ttFollowers + (fwOn.ttFollowers ? rnd(1, 2) : 0),
+      ttLikes: s.ttLikes + (fwOn.ttLikes ? rnd(2, 12) : 0),
+    }));
 
   const btn = (active: boolean): React.CSSProperties => ({
     padding: '5px 10px',
@@ -340,6 +346,18 @@ function Preview() {
         <button type="button" style={btn(false)} onClick={fireworkTest} title="Follower und Likes steigen lassen">
           Feuerwerk
         </button>
+        {(
+          [
+            ['ig', 'Instagram Follower'],
+            ['ttFollowers', 'TikTok Follower'],
+            ['ttLikes', 'TikTok Likes'],
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k} style={{ color: '#d8d2c5', font: '600 12px system-ui, sans-serif', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <input type="checkbox" checked={fwOn[k]} onChange={(e) => setFwOn((v) => ({ ...v, [k]: e.target.checked }))} />
+            {label}
+          </label>
+        ))}
       </div>
       <footer
         className="bar bar--bottom"
