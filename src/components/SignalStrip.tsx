@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SocialConnectionStatus, SocialMetric, SocialPayload, SocialPlatform } from '../../shared/types';
 import { count, formatTime } from '../format';
-import { sessionDelta } from '../sessionDelta';
 import { FollowersIcon, HeartIcon, InstagramIcon, TikTokIcon } from './Icons';
 import { Firework, FIREWORK_MS } from './Firework';
 import { SplitFlap } from './SplitFlap';
@@ -75,7 +74,7 @@ export function SignalStrip({ data, error }: Props) {
       ) : (
         <ul className="signal-list">
           {items.map((m) => (
-            <Signal key={m.platform} metric={m} />
+            <Signal key={m.platform} metric={m} dayDelta={data?.dayDelta} />
           ))}
         </ul>
       )}
@@ -96,7 +95,7 @@ function StatusText({ status, time }: { status: SocialConnectionStatus; time?: s
   );
 }
 
-function Signal({ metric }: { metric: SocialMetric }) {
+function Signal({ metric, dayDelta }: { metric: SocialMetric; dayDelta?: Record<string, number> }) {
   return (
     <li className="signal" data-status={metric.status} title={[metric.account, metric.message].filter(Boolean).join(' · ') || undefined}>
       <Badge platform={metric.platform} />
@@ -110,15 +109,15 @@ function Signal({ metric }: { metric: SocialMetric }) {
       )}
       {metric.followers !== null ? (
         <Figure
-          id={`${metric.platform}:followers`}
           value={metric.followers}
+          gain={dayDelta?.[`${metric.platform}:followers`] ?? 0}
           unit="Follower"
           Icon={FollowersIcon}
           Logo={LOGO[metric.platform]}
         />
       ) : null}
       {metric.likes !== null ? (
-        <Figure id={`${metric.platform}:likes`} value={metric.likes} unit="Likes" Icon={HeartIcon} Logo={LOGO[metric.platform]} />
+        <Figure value={metric.likes} gain={dayDelta?.[`${metric.platform}:likes`] ?? 0} unit="Likes" Icon={HeartIcon} Logo={LOGO[metric.platform]} />
       ) : null}
       {/* Nur Abweichungen anzeigen – wenn alles stimmt, sprechen die Zahlen für sich */}
       {metric.status !== 'connected' ? <StatusText status={metric.status} time={metric.timestamp} /> : null}
@@ -132,23 +131,22 @@ const FIREWORK_DELAY_MS = 700;
 /**
  * Kennzahl: Icon statt Wort (Wort für Screenreader und als Tooltip), Zahl als Fallblatt.
  * Steigt die Zahl, während das Dashboard offen ist: Feuerwerk über der Zahl (im Finale
- * Plattform-Logo und Zuwachs dieses Anstiegs) und „+X“ dahinter (Zuwachs seit dem Öffnen).
+ * Plattform-Logo und Zuwachs dieses Anstiegs) und „+X“ bzw. „−X“ dahinter (Änderung seit
+ * Tagesbeginn, vom Server dauerhaft festgehalten).
  */
 function Figure({
-  id,
   value,
+  gain,
   unit,
   Icon,
   Logo,
 }: {
-  id: string;
   value: number;
+  gain: number;
   unit: string;
   Icon: typeof FollowersIcon;
   Logo: typeof InstagramIcon;
 }) {
-  const gain = sessionDelta(`social:${id}`, value);
-
   const last = useRef(value);
   const [bursts, setBursts] = useState<{ key: number; delta: number }[]>([]);
   useEffect(() => {
@@ -168,7 +166,7 @@ function Figure({
   }, [value]);
 
   return (
-    <span className="signal-figure" title={`${count(value)} ${unit}${gain > 0 ? ` · +${count(gain)} seit dem Öffnen` : ''}`}>
+    <span className="signal-figure" title={`${count(value)} ${unit}${gain !== 0 ? ` · ${gain > 0 ? '+' : '−'}${count(Math.abs(gain))} heute` : ''}`}>
       <Icon className="signal-figure-icon" />
       <span className="sr-only">{unit}: </span>
       <span className="signal-number">
@@ -177,10 +175,11 @@ function Figure({
           <Firework key={b.key} Logo={Logo} label={`+${count(b.delta)}`} Mark={Icon} delta={b.delta} />
         ))}
       </span>
-      {gain > 0 ? (
-        <span className="signal-gain" key={gain}>
-          +{count(gain)}
-          <span className="sr-only"> seit dem Öffnen</span>
+      {gain !== 0 ? (
+        <span className="signal-gain" data-dir={gain > 0 ? 'up' : 'down'} key={gain}>
+          {gain > 0 ? '+' : '−'}
+          {count(Math.abs(gain))}
+          <span className="sr-only"> heute</span>
         </span>
       ) : null}
     </span>

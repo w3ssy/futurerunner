@@ -15,6 +15,7 @@ import { RhineService, RhineUnavailableError } from './rhine.js';
 import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
 import { createSocialService, type SocialService } from './social.js';
+import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
 import type { ApiError, SessionInfo } from '../shared/types.js';
 
 export const SESSION_COOKIE = 'fr_session';
@@ -95,6 +96,37 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       { cacheTtlMs: config.social.cacheTtlMs, retryAfterFailureMs: config.social.retryAfterFailureMs, now, log: app.log },
       { tiktok: config.social.tiktok, instagram: config.social.instagram, fetchImpl: deps.fetchImpl },
     );
+
+  const stats = new StatsStore(join(config.dataDir, 'stats'), now, (msg) => app.log.warn(msg));
+
+  // Statistik unabhängig vom Browser: der Server fragt Control Center und Social selbst ab.
+  // Die Dienste haben ihren eigenen Cache, die externen Abrufe bleiben also je Intervall begrenzt.
+  const pollStats = async () => {
+    try {
+      if (controlCenter) recordControlCenter(stats, await controlCenter.get());
+    } catch (err) {
+      app.log.warn({ err: String(err) }, 'Statistik: Control Center nicht abrufbar');
+    }
+    try {
+      recordSocial(stats, await social.get());
+    } catch (err) {
+      app.log.warn({ err: String(err) }, 'Statistik: Social nicht abrufbar');
+    }
+  };
+  if (config.stats.poll) {
+    let statsTimer: NodeJS.Timeout | undefined;
+    let first: NodeJS.Timeout | undefined;
+    app.addHook('onReady', async () => {
+      first = setTimeout(() => void pollStats(), 1000);
+      statsTimer = setInterval(() => void pollStats(), config.stats.pollIntervalMs);
+      first.unref();
+      statsTimer.unref();
+    });
+    app.addHook('onClose', async () => {
+      clearTimeout(first);
+      clearInterval(statsTimer);
+    });
+  }
 
   const sweeper = setInterval(() => {
     sessions.sweep();
@@ -349,7 +381,8 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
         return apiError(reply, 404, { error: 'control_center_disabled', message: 'Control Center nicht eingerichtet' });
       }
       try {
-        return await controlCenter.get();
+        const p = await controlCenter.get();
+        return { ...p, dayDelta: recordControlCenter(stats, p) };
       } catch (err) {
         if (err instanceof ControlCenterUnavailableError) {
           return apiError(reply, 503, { error: 'control_center_unavailable', message: err.message });
@@ -372,7 +405,19 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
 
     priv.get('/api/tv', async () => tv.get());
 
-    priv.get('/api/social', async () => social.get());
+    priv.get('/api/social', async () => {
+      const p = await social.get();
+      return { ...p, dayDelta: recordSocial(stats, p) };
+    });
+
+    // Verlauf der Kennzahlen für die Auswertung: ?days=90 (Standard 30), ?format=csv
+    priv.get<{ Querystring: { days?: string; format?: string } }>('/api/stats', async (req, reply) => {
+      const days = Math.max(1, Math.min(1100, Number.parseInt(req.query.days ?? '30', 10) || 30));
+      if (req.query.format === 'csv') {
+        return reply.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="kennzahlen.csv"').send(`﻿${stats.csv(days)}`);
+      }
+      return { days, metrics: stats.series(days) };
+    });
   });
 
   // ── Frontend (Produktion) ──────────────────────────────────────────────

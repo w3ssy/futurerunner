@@ -122,7 +122,7 @@ Kleiner Röhrenfernseher neben der Wetteranzeige. Er startet stumm, lässt sich 
 
 Externe Dienste werden nie öfter als nötig abgefragt. Das ist serverseitig erzwungen und durch Tests abgesichert:
 
-- Nur der Server ruft externe Dienste ab, und nur für angemeldete Anfragen. Der Browser spricht ausschließlich mit dem eigenen Server.
+- Nur der Server ruft externe Dienste ab. Der Browser spricht ausschließlich mit dem eigenen Server. Ausnahme: Control Center und Social fragt der Server für die Statistik alle `STATS_POLL_SECONDS` selbst ab, auch ohne Anmeldung.
 - Ein Ergebnis bleibt im Speicher, Wetter und Hacker News 10 Minuten, Social 15 Minuten. Tabs, Auto-Refresh und „Aktualisieren“ lesen aus diesem Speicher.
 - Gleichzeitige Anfragen teilen sich einen laufenden Abruf.
 - Nach einem Fehler wartet der Server, beim Wetter 60 s, bei Hacker News 2 min und bei Social 5 min. Es gibt keine Wiederholungsschleifen.
@@ -151,6 +151,16 @@ Ein neuer Anbieter setzt das Interface `SocialProvider` in [server/social.ts](se
 | `INSTAGRAM_ACCOUNT` | [server/instagram.ts](server/instagram.ts): Vorschau-Zeile `og:description` auf `instagram.com/konto/` | Follower (ab ca. 10.000 von Instagram gerundet) |
 
 Das sind keine offiziellen Schnittstellen. Ändert die Plattform ihre Seite oder sperrt sie Abrufe, zeigt die Leiste den letzten Stand bzw. „Fehler“.
+
+## Statistik der Kennzahlen
+
+Die drei Control-Center-Kennzahlen (Tasks, Tickets, Erledigt) und die Social-Zahlen (Instagram-Follower, TikTok-Follower und -Likes) werden dauerhaft in `<DATA_DIR>/stats` festgehalten, im Docker-Betrieb also im Volume `/data`. Der Server holt Control Center und Social selbst ab (beim Start nach 1 s, dann alle `STATS_POLL_SECONDS`, Standard 900, mindestens 300; `STATS_POLL=false` schaltet das ab) und zeichnet auf, auch ohne offenen Browser. Dabei nutzt er denselben Cache wie die Oberfläche, die externen Abrufe bleiben also begrenzt. Die Oberfläche liest nur noch vom Server, auch die Tagesänderung. Demo- und Fehlerwerte zählen nicht.
+
+- **`events.jsonl`:** jede Änderung eines Werts als Zeile `{"t":"…","id":"cc:open","v":12}`, nur anhängen. Daraus lässt sich später alles auswerten.
+- **`state.json`:** aktueller Wert und je Kalendertag (Europe/Berlin) Start, Ende, Minimum, Maximum.
+- **„+X / −X“ hinter den Zahlen** ist die Änderung seit Tagesbeginn. Der Tagesbeginn ist der zuletzt bekannte Wert des Vortags. Die Anzeige überlebt Neuladen und Serverneustart und beginnt um Mitternacht bei 0.
+- **Abruf zur Auswertung** (angemeldet): `/api/stats?days=90` als JSON, `/api/stats?format=csv&days=365` als CSV für Excel.
+- Beide Dateien in `data/` sichern (Volume-Backup), sie sind die einzige Quelle der Historie.
 
 ## Grafiken
 

@@ -1,6 +1,5 @@
 import type { ControlCenterPayload, ControlCenterStorage } from '../../shared/types';
 import { count, formatTime, relativeAge } from '../format';
-import { sessionDelta } from '../sessionDelta';
 import { WarningIcon } from './Icons';
 import { SplitFlap } from './SplitFlap';
 
@@ -63,12 +62,12 @@ export function ControlCenter({ data, error, loading, now }: Props) {
           <dl className="cc-kpis">
             <div className="cc-kpi">
               <dt>Tasks</dt>
-              <KpiValue id="open" value={data.work.open} />
+              <KpiValue value={data.work.open} delta={data.dayDelta?.open ?? 0} />
               <dd className="cc-sub">+{data.work.new7d} neu</dd>
             </div>
             <div className="cc-kpi" data-alert={data.work.ticketsOpen > 0 || undefined}>
               <dt>Tickets</dt>
-              <KpiValue id="tickets" value={data.work.ticketsOpen} />
+              <KpiValue value={data.work.ticketsOpen} delta={data.dayDelta?.tickets ?? 0} />
               <dd className="cc-sub">
                 {data.work.ticketsBySource.length
                   ? data.work.ticketsBySource.map((t) => `${shortSource(t.source)} ${t.count}`).join(' · ')
@@ -77,7 +76,7 @@ export function ControlCenter({ data, error, loading, now }: Props) {
             </div>
             <div className="cc-kpi">
               <dt>Erledigt</dt>
-              <KpiValue id="done7d" value={data.work.done7d} />
+              <KpiValue value={data.work.done7d} delta={data.dayDelta?.done7d ?? 0} />
               <dd className="cc-sub">7 Tage</dd>
             </div>
           </dl>
@@ -100,18 +99,18 @@ export function ControlCenter({ data, error, loading, now }: Props) {
 
 /**
  * Kennzahl als Fallblatt (läuft beim Laden durch, rollt bei Änderungen zum neuen Wert).
- * Daneben die Änderung seit dem Öffnen des Dashboards: „+X“ oder „−X“, ohne Feuerwerk.
+ * Daneben die Änderung seit Tagesbeginn (vom Server dauerhaft festgehalten, übersteht Neuladen):
+ * „+X“ oder „−X“, ohne Feuerwerk.
  */
-function KpiValue({ id, value }: { id: string; value: number }) {
-  const delta = sessionDelta(`cc:${id}`, value);
+function KpiValue({ value, delta }: { value: number; delta: number }) {
   return (
     <dd className="cc-value">
       <SplitFlap value={count(value)} />
       {delta !== 0 ? (
-        <span className="cc-delta" data-dir={delta > 0 ? 'up' : 'down'} key={delta} title="Änderung seit dem Öffnen">
+        <span className="cc-delta" data-dir={delta > 0 ? 'up' : 'down'} key={delta} title="Änderung heute">
           {delta > 0 ? '+' : '−'}
           {count(Math.abs(delta))}
-          <span className="sr-only"> seit dem Öffnen</span>
+          <span className="sr-only"> heute</span>
         </span>
       ) : null}
     </dd>

@@ -103,6 +103,7 @@ async function setup(env: Record<string, string> = {}): Promise<Harness> {
     LL2_API_URL: 'https://ll.test/2.3.0',
     HN_ITEMS: '10',
     DATA_DIR: mkdtempSync(join(tmpdir(), 'fr-test-')),
+    STATS_POLL: 'false',
     ...env,
   });
   config.login.failureDelayMs = 0;
@@ -289,6 +290,29 @@ test('Social: TikTok-Konto liefert echte Follower und Likes über /api/social', 
   assert.ok(s.items.filter((i) => i.platform !== 'tiktok').every((i) => i.status === 'not_connected'));
   await app.inject({ url: '/api/social', headers: { cookie } });
   assert.equal(tiktok.calls, 1, 'zweiter Aufruf kommt aus dem Cache');
+});
+
+test('Statistik: Tagesänderung kommt mit /api/social, Verlauf über /api/stats', async () => {
+  const { app } = await setup({ INSTAGRAM_ACCOUNT: 'daniel_westermann', TIKTOK_ACCOUNT: '@catvolunteergermany' });
+  const cookie = sessionCookie(await login(app));
+  const s = (await app.inject({ url: '/api/social', headers: { cookie } })).json<SocialPayload>();
+  assert.deepEqual(s.dayDelta, { 'instagram:followers': 0, 'tiktok:followers': 0, 'tiktok:likes': 0 });
+  const stats = (await app.inject({ url: '/api/stats?days=7', headers: { cookie } })).json();
+  assert.equal(stats.metrics['social:tiktok:likes'].current, 1357);
+  const csv = await app.inject({ url: '/api/stats?format=csv', headers: { cookie } });
+  assert.match(csv.headers['content-type'] as string, /text\/csv/);
+  assert.match(csv.body, /social:tiktok:followers;81;81;0/);
+  assert.equal((await app.inject({ url: '/api/stats' })).statusCode, 401);
+});
+
+test('Statistik: Server holt die Zahlen selbst, ohne dass ein Browser fragt', async () => {
+  const { app, dataDir } = await setup({ STATS_POLL: 'true', TIKTOK_ACCOUNT: '@catvolunteergermany', INSTAGRAM_ACCOUNT: 'daniel_westermann' });
+  await app.ready();
+  await new Promise((r) => setTimeout(r, 1300));
+  const state = JSON.parse(readFileSync(join(dataDir, 'stats', 'state.json'), 'utf8'));
+  assert.equal(state.metrics['social:tiktok:likes'].value, 1357);
+  assert.equal(state.metrics['social:instagram:followers'].value, 251);
+  await app.close();
 });
 
 test('Social: Instagram-Konto liefert echte Follower über /api/social', async () => {

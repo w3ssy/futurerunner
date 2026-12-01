@@ -116,6 +116,8 @@ export interface SocialPayload {
   demoMode: boolean;
   items: SocialMetric[];
   generatedAt: string;
+  /** Änderung seit Tagesbeginn je Kennzahl, Schlüssel „instagram:followers“, „tiktok:likes“ … */
+  dayDelta?: Record<string, number>;
 }
 
 export interface SessionInfo {
@@ -204,6 +206,8 @@ export interface ControlCenterPayload {
     ticketsBySource: { source: string; count: number }[];
   };
   storage: ControlCenterStorage[];
+  /** Änderung seit Tagesbeginn: „open“, „tickets“, „done7d“ */
+  dayDelta?: Record<string, number>;
   fetchedAt: string;
   stale: boolean;
   staleReason: string | null;

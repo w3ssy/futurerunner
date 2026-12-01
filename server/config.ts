@@ -89,6 +89,8 @@ export interface AppConfig {
     timeoutMs: number;
   } | null;
   socialDemoMode: boolean;
+  /** Server holt Control Center und Social selbst und führt die Statistik, auch ohne offenen Browser. */
+  stats: { poll: boolean; pollIntervalMs: number };
   social: {
     cacheTtlMs: number;
     retryAfterFailureMs: number;
@@ -253,6 +255,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
           }
         : null,
     socialDemoMode: bool(env.SOCIAL_DEMO_MODE, false),
+    stats: {
+      poll: bool(env.STATS_POLL, true),
+      pollIntervalMs: num(env.STATS_POLL_SECONDS, 900, problems, 'STATS_POLL_SECONDS', 300) * 1000,
+    },
     social: {
       cacheTtlMs: num(env.SOCIAL_CACHE_SECONDS, 900, problems, 'SOCIAL_CACHE_SECONDS', 300) * 1000,
       retryAfterFailureMs: num(env.SOCIAL_RETRY_SECONDS, 300, problems, 'SOCIAL_RETRY_SECONDS', 60) * 1000,
