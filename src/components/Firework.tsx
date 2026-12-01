@@ -1,5 +1,7 @@
 import { useState, type ComponentType, type CSSProperties } from 'react';
 
+import type { FollowersIcon } from './Icons';
+
 /**
  * Feuerwerk über einer Kennzahl wie ein echtes, in zwei Akten:
  * 1. Aufbau (BUILDUP_MS): viele kleine Raketen steigen gestaffelt in wechselnden Höhen
@@ -7,6 +9,8 @@ import { useState, type ComponentType, type CSSProperties } from 'react';
  * 2. Finale: eine große Rakete steigt bis etwa zur halben Fensterhöhe, flankiert von zwei
  *    Begleitern. Im großen Knall platzen Plattform-Logo und „+N“ mit auf, hängen leuchtend
  *    am Himmel und vergehen dann in einem weißen Blitz.
+ *    Rund um das Logo poppen im Finale Herzen (Likes) oder Männchen (Follower) in bunten
+ *    Farben auf – je Zuwachs ein paar mehr.
  * Jeder Knall hat seine eigene Farbe (Gold, Silber/Eis, gemischt).
  * Reines CSS, keine Bibliothek. Der Aufrufer hängt die Komponente pro Anlass mit neuem
  * key ein und nimmt sie nach FIREWORK_MS wieder heraus.
@@ -20,7 +24,10 @@ const SMALL_LIFE_MS = 1700;
 const BIG_LIFE_MS = 2600;
 /** Dauer von fw-label im CSS */
 const LABEL_MS = 2200;
-export const FIREWORK_MS = BUILDUP_MS + Math.max(BIG_LIFE_MS, LABEL_MS) + 300;
+/** Herzen/Männchen: späteste Verzögerung nach dem Knall + Dauer von fw-mark im CSS */
+const MARK_DELAY_MAX_MS = 600;
+const MARK_MS = 3500;
+export const FIREWORK_MS = BUILDUP_MS + Math.max(BIG_LIFE_MS, LABEL_MS, MARK_DELAY_MAX_MS + MARK_MS) + 300;
 
 /** Höhe des Finales als Anteil der Fensterhöhe */
 const TOP_SHARE = 0.5;
@@ -32,6 +39,37 @@ const PALETTES = [
   ['var(--c-ice)', '#ffffff', 'var(--cream-hi)', 'var(--c-ice)'], // Silber/Eis
   ['var(--c-amber)', 'var(--c-ice)', 'var(--cream-hi)', 'var(--c-amber-ink)'], // gemischt
 ];
+
+/** Bunte Farben der Herzen/Männchen */
+const MARK_COLORS = ['#ff5c8a', '#ff9a2e', '#ffd84d', '#6ee7b7', '#5cc8ff', '#b388ff', '#ff6b5c', '#ffffff'];
+
+interface Mark {
+  x: number; // Abstand zur Logo-Mitte, px
+  y: number;
+  delay: number; // Verzögerung nach dem Knall, ms
+  color: string;
+  size: number; // Faktor
+  tilt: number; // Grad
+}
+
+/** Zuwachs bestimmt die Menge: mindestens 6, höchstens 14. */
+function makeMarks(delta: number): Mark[] {
+  const h = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const n = Math.min(14, Math.max(6, 5 + delta));
+  const start = Math.random() * Math.PI * 2;
+  return Array.from({ length: n }, (_, i) => {
+    const a = start + (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+    const r = h * (0.13 + Math.random() * 0.06);
+    return {
+      x: Math.cos(a) * r * 1.5,
+      y: Math.sin(a) * r * 0.95,
+      delay: 100 + Math.random() * (MARK_DELAY_MAX_MS - 100),
+      color: MARK_COLORS[(i + Math.floor(Math.random() * 3)) % MARK_COLORS.length],
+      size: 0.8 + Math.random() * 0.6,
+      tilt: (Math.random() - 0.5) * 36,
+    };
+  });
+}
 
 interface Spark {
   dx: number;
@@ -130,11 +168,16 @@ interface Props {
   Logo?: ComponentType<{ className?: string }>;
   /** Text im Finale, z. B. „+3“ (bereits formatiert) */
   label?: string;
+  /** Symbol, das um das Logo aufpoppt (Herz bei Likes, Männchen bei Followern) */
+  Mark?: typeof FollowersIcon;
+  /** Zuwachs dieses Anstiegs, bestimmt die Anzahl der Symbole */
+  delta?: number;
 }
 
-export function Firework({ Logo, label }: Props) {
+export function Firework({ Logo, label, Mark, delta = 1 }: Props) {
   // einmal würfeln, damit ein erneutes Rendern die Funken nicht umsortiert
   const [bursts] = useState(makeBursts);
+  const [marks] = useState(() => makeMarks(delta));
   return (
     <span className="firework" aria-hidden="true">
       {bursts.map((b, bi) => (
@@ -177,6 +220,26 @@ export function Firework({ Logo, label }: Props) {
                 {Logo ? <Logo className="firework-label-logo" /> : null}
                 {label ? <span className="firework-label-text">{label}</span> : null}
               </span>
+              {Mark
+                ? marks.map((m, mi) => (
+                    <span
+                      key={mi}
+                      className="firework-mark"
+                      style={
+                        {
+                          '--mx': `${m.x.toFixed(1)}px`,
+                          '--my': `${m.y.toFixed(1)}px`,
+                          '--md': `${Math.round(m.delay)}ms`,
+                          '--ms': m.size.toFixed(2),
+                          '--mt': `${m.tilt.toFixed(0)}deg`,
+                          color: m.color,
+                        } as CSSProperties
+                      }
+                    >
+                      <Mark />
+                    </span>
+                  ))
+                : null}
               <span className="firework-whiteout" />
             </>
           ) : null}

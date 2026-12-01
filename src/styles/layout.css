@@ -511,6 +511,45 @@
   opacity: 0;
   animation: fw-whiteout 0.6s ease-out calc(var(--delay) + var(--rise) + 1.65s) forwards;
 }
+/* Herzen/Männchen rund um das Logo: poppen bunt auf, schweben kurz und verglühen */
+.firework-mark {
+  position: absolute;
+  left: calc(var(--bx) + var(--mx));
+  top: calc(var(--by) + var(--my));
+  width: clamp(1.1rem, 3.4vh, 2rem);
+  height: clamp(1.1rem, 3.4vh, 2rem);
+  margin: calc(clamp(1.1rem, 3.4vh, 2rem) / -2) 0 0 calc(clamp(1.1rem, 3.4vh, 2rem) / -2);
+  opacity: 0;
+  filter: drop-shadow(0 0 6px currentColor);
+  animation: fw-mark 3.5s linear calc(var(--delay) + var(--rise) + var(--md)) forwards;
+}
+.firework-mark svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  fill-opacity: 0.4;
+  stroke-width: 2;
+}
+@keyframes fw-mark {
+  0% {
+    opacity: 1;
+    transform: translateY(0) rotate(var(--mt)) scale(0);
+    animation-timing-function: cubic-bezier(0.15, 0.9, 0.3, 1.4);
+  }
+  9% {
+    opacity: 1;
+    transform: translateY(0) rotate(var(--mt)) scale(var(--ms));
+    animation-timing-function: ease-out;
+  }
+  31% {
+    opacity: 1;
+    transform: translateY(-8px) rotate(var(--mt)) scale(var(--ms));
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-26px) rotate(var(--mt)) scale(calc(var(--ms) * 0.8));
+  }
+}
 @keyframes fw-label {
   /* Aufplatzen mit Überschwung */
   0% {

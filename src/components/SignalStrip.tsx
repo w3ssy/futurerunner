@@ -174,7 +174,7 @@ function Figure({
       <span className="signal-number">
         <SplitFlap value={count(value)} />
         {bursts.map((b) => (
-          <Firework key={b.key} Logo={Logo} label={`+${count(b.delta)}`} />
+          <Firework key={b.key} Logo={Logo} label={`+${count(b.delta)}`} Mark={Icon} delta={b.delta} />
         ))}
       </span>
       {gain > 0 ? (
