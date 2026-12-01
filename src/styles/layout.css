@@ -732,8 +732,20 @@
 .base-feeds > .ticker {
   margin: 0 0 0.375rem;
 }
+/* Die Vorschau füllt die Resthöhe, damit links und rechts (Control Center) unten
+   gleich hoch abschließen; die Tage strecken sich mit und zentrieren ihren Inhalt. */
 .base-feeds > .tape {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   margin: 0;
+}
+.base-feeds > .tape > .tape-days {
+  flex: 1 1 auto;
+}
+.base-feeds .tape-day {
+  align-content: center;
+  justify-content: center;
 }
 
 /* Rahmen im Stadtbild: getöntes Glas statt deckender Metallplatte, damit das Bild
