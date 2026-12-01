@@ -1,20 +1,31 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type ComponentType, type CSSProperties } from 'react';
 
 /**
- * Feuerwerk über einer Kennzahl wie ein echtes: Drei Raketen steigen nacheinander mit
- * Leuchtspur hoch über die Leiste, zerplatzen dort mit Blitz zu einer Kugel aus Funken,
- * die Schweife hinter sich herziehen, mit der Schwerkraft absinken und am Ende ausknistern.
- * Jede Rakete hat ihre eigene Farbe (Gold, Silber/Eis, gemischt).
+ * Feuerwerk über einer Kennzahl wie ein echtes, in zwei Akten:
+ * 1. Aufbau (BUILDUP_MS): viele kleine Raketen steigen gestaffelt in wechselnden Höhen
+ *    auf und zerplatzen zu kleinen Funkenkugeln – zum Ende hin dichter.
+ * 2. Finale: eine große Rakete steigt bis etwa zur halben Fensterhöhe, flankiert von zwei
+ *    Begleitern. Im großen Knall platzen Plattform-Logo und „+N“ mit auf, hängen leuchtend
+ *    am Himmel und vergehen dann in einem weißen Blitz.
+ * Jeder Knall hat seine eigene Farbe (Gold, Silber/Eis, gemischt).
  * Reines CSS, keine Bibliothek. Der Aufrufer hängt die Komponente pro Anlass mit neuem
  * key ein und nimmt sie nach FIREWORK_MS wieder heraus.
  */
 
-/** Steigzeit einer Rakete (muss zu --rise im CSS passen) */
-const RISE_MS = 1000;
-/** Lebensdauer der Funken (muss zur Dauer von fw-spark im CSS passen) */
-const SPARK_MS = 2400;
-const LAST_DELAY_MS = 1000;
-export const FIREWORK_MS = LAST_DELAY_MS + RISE_MS + SPARK_MS + 200;
+/** Dauer des Aufbaus mit kleinen Feuerwerken, danach knallt das Finale */
+const BUILDUP_MS = 5000;
+const SMALL_RISE_MS = 800;
+const BIG_RISE_MS = 1200;
+const SMALL_LIFE_MS = 1700;
+const BIG_LIFE_MS = 2600;
+/** Dauer von fw-label im CSS */
+const LABEL_MS = 2200;
+export const FIREWORK_MS = BUILDUP_MS + Math.max(BIG_LIFE_MS, LABEL_MS) + 300;
+
+/** Höhe des Finales als Anteil der Fensterhöhe */
+const TOP_SHARE = 0.5;
+/** Anzahl kleiner Feuerwerke im Aufbau */
+const SMALL_COUNT = 11;
 
 const PALETTES = [
   ['var(--c-amber)', 'var(--c-amber-ink)', '#ffd27a', 'var(--cream-hi)'], // Gold
@@ -35,40 +46,93 @@ interface Spark {
 interface Burst {
   x: number; // Platzpunkt relativ zur Zahl, px
   y: number;
-  delay: number; // ms
+  launch: number; // Startzeit der Rakete, ms
+  rise: number; // Steigzeit, ms
+  life: number; // Lebensdauer der Funken, ms
+  radius: number;
   sparks: Spark[];
+  finale: boolean; // großer Knall: trägt Logo und Zahl
 }
 
-function makeBursts(): Burst[] {
-  const spots = [
-    { x: -6, y: -205, delay: 0 },
-    { x: 46, y: -165, delay: 480 },
-    { x: -48, y: -232, delay: LAST_DELAY_MS },
-  ];
-  return spots.map((s, bi) => {
-    const palette = PALETTES[bi % PALETTES.length];
-    const n = 36;
-    const radius = 52 + Math.random() * 18;
+function makeSparks(n: number, radius: number, palette: string[], scale: number): Spark[] {
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+    const r = radius * (0.75 + Math.random() * 0.35);
     return {
-      ...s,
-      sparks: Array.from({ length: n }, (_, i) => {
-        const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-        const r = radius * (0.75 + Math.random() * 0.35);
-        return {
-          dx: Math.cos(a) * r,
-          dy: Math.sin(a) * r,
-          angle: (a * 180) / Math.PI,
-          color: palette[Math.floor(Math.random() * palette.length)],
-          size: 2 + Math.random() * 1.4,
-          len: 12 + Math.random() * 14,
-          twinkle: Math.random() < 0.45,
-        };
-      }),
+      dx: Math.cos(a) * r,
+      dy: Math.sin(a) * r,
+      angle: (a * 180) / Math.PI,
+      color: palette[Math.floor(Math.random() * palette.length)],
+      size: (2 + Math.random() * 1.6) * scale,
+      len: (12 + Math.random() * 18) * scale,
+      twinkle: Math.random() < 0.45,
     };
   });
 }
 
-export function Firework() {
+function makeBursts(): Burst[] {
+  // Fensterhöhe als Maßstab, damit das Feuerwerk auf jedem Bildschirm gleich groß wirkt
+  const h = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const bursts: Burst[] = [];
+
+  // Aufbau: Knallzeitpunkte zwischen ~0,8 s und ~4,6 s, zum Ende hin dichter
+  for (let i = 0; i < SMALL_COUNT; i++) {
+    const t = i / (SMALL_COUNT - 1);
+    const pop = SMALL_RISE_MS + Math.pow(t, 0.75) * (BUILDUP_MS - SMALL_RISE_MS - 400);
+    const radius = h * (0.035 + Math.random() * 0.03);
+    bursts.push({
+      x: (Math.random() - 0.5) * 0.34 * h,
+      y: -h * (0.14 + Math.random() * 0.2),
+      launch: pop - SMALL_RISE_MS,
+      rise: SMALL_RISE_MS,
+      life: SMALL_LIFE_MS,
+      radius,
+      sparks: makeSparks(18 + Math.floor(Math.random() * 8), radius, PALETTES[i % PALETTES.length], 0.8),
+      finale: false,
+    });
+  }
+
+  // Finale: großer Knall in der Mitte, zwei Begleiter knallen einen Hauch früher
+  const finaleLaunch = BUILDUP_MS - BIG_RISE_MS;
+  const sides = [
+    { x: -0.16 * h, y: -0.38 * h, offset: -120 },
+    { x: 0.16 * h, y: -0.38 * h, offset: -60 },
+  ];
+  sides.forEach((s, i) => {
+    const radius = h * 0.08;
+    bursts.push({
+      x: s.x,
+      y: s.y,
+      launch: finaleLaunch + s.offset,
+      rise: BIG_RISE_MS,
+      life: BIG_LIFE_MS,
+      radius,
+      sparks: makeSparks(30, radius, PALETTES[(i + 1) % PALETTES.length], 1),
+      finale: false,
+    });
+  });
+  const bigRadius = h * 0.15;
+  bursts.push({
+    x: 0,
+    y: -TOP_SHARE * h,
+    launch: finaleLaunch,
+    rise: BIG_RISE_MS,
+    life: BIG_LIFE_MS,
+    radius: bigRadius,
+    sparks: makeSparks(56, bigRadius, PALETTES[0], 1.15),
+    finale: true,
+  });
+  return bursts;
+}
+
+interface Props {
+  /** Plattform-Logo, platzt im Finale mit auf */
+  Logo?: ComponentType<{ className?: string }>;
+  /** Text im Finale, z. B. „+3“ (bereits formatiert) */
+  label?: string;
+}
+
+export function Firework({ Logo, label }: Props) {
   // einmal würfeln, damit ein erneutes Rendern die Funken nicht umsortiert
   const [bursts] = useState(makeBursts);
   return (
@@ -76,8 +140,18 @@ export function Firework() {
       {bursts.map((b, bi) => (
         <span
           key={bi}
-          className="firework-burst"
-          style={{ '--bx': `${b.x}px`, '--by': `${b.y}px`, '--delay': `${b.delay}ms` } as CSSProperties}
+          className={b.finale ? 'firework-burst firework-burst--finale' : 'firework-burst'}
+          style={
+            {
+              '--bx': `${b.x.toFixed(1)}px`,
+              '--by': `${b.y.toFixed(1)}px`,
+              '--delay': `${Math.round(b.launch)}ms`,
+              '--rise': `${b.rise}ms`,
+              '--life': `${b.life}ms`,
+              '--flash': `${(b.radius * 1.4).toFixed(0)}px`,
+              '--fall': `${(b.radius * 0.6).toFixed(0)}px`,
+            } as CSSProperties
+          }
         >
           <span className="firework-rocket" />
           <span className="firework-flash" />
@@ -97,6 +171,15 @@ export function Firework() {
               }
             />
           ))}
+          {b.finale && (Logo || label) ? (
+            <>
+              <span className="firework-label">
+                {Logo ? <Logo className="firework-label-logo" /> : null}
+                {label ? <span className="firework-label-text">{label}</span> : null}
+              </span>
+              <span className="firework-whiteout" />
+            </>
+          ) : null}
         </span>
       ))}
     </span>

@@ -109,9 +109,17 @@ function Signal({ metric }: { metric: SocialMetric }) {
         <span className="signal-name">{PLATFORM[metric.platform]}</span>
       )}
       {metric.followers !== null ? (
-        <Figure id={`${metric.platform}:followers`} value={metric.followers} unit="Follower" Icon={FollowersIcon} />
+        <Figure
+          id={`${metric.platform}:followers`}
+          value={metric.followers}
+          unit="Follower"
+          Icon={FollowersIcon}
+          Logo={LOGO[metric.platform]}
+        />
       ) : null}
-      {metric.likes !== null ? <Figure id={`${metric.platform}:likes`} value={metric.likes} unit="Likes" Icon={HeartIcon} /> : null}
+      {metric.likes !== null ? (
+        <Figure id={`${metric.platform}:likes`} value={metric.likes} unit="Likes" Icon={HeartIcon} Logo={LOGO[metric.platform]} />
+      ) : null}
       {/* Nur Abweichungen anzeigen – wenn alles stimmt, sprechen die Zahlen für sich */}
       {metric.status !== 'connected' ? <StatusText status={metric.status} time={metric.timestamp} /> : null}
     </li>
@@ -123,21 +131,36 @@ const FIREWORK_DELAY_MS = 700;
 
 /**
  * Kennzahl: Icon statt Wort (Wort für Screenreader und als Tooltip), Zahl als Fallblatt.
- * Steigt die Zahl, während das Dashboard offen ist: Feuerwerk über der Zahl und „+X“
- * dahinter (Zuwachs seit dem Öffnen).
+ * Steigt die Zahl, während das Dashboard offen ist: Feuerwerk über der Zahl (im Finale
+ * Plattform-Logo und Zuwachs dieses Anstiegs) und „+X“ dahinter (Zuwachs seit dem Öffnen).
  */
-function Figure({ id, value, unit, Icon }: { id: string; value: number; unit: string; Icon: typeof FollowersIcon }) {
+function Figure({
+  id,
+  value,
+  unit,
+  Icon,
+  Logo,
+}: {
+  id: string;
+  value: number;
+  unit: string;
+  Icon: typeof FollowersIcon;
+  Logo: typeof InstagramIcon;
+}) {
   const gain = sessionDelta(`social:${id}`, value);
 
   const last = useRef(value);
-  const [bursts, setBursts] = useState<number[]>([]);
+  const [bursts, setBursts] = useState<{ key: number; delta: number }[]>([]);
   useEffect(() => {
-    const rose = value > last.current;
+    const delta = value - last.current;
     last.current = value;
-    if (!rose || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (delta <= 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const key = Date.now();
-    const start = window.setTimeout(() => setBursts((b) => [...b, key]), FIREWORK_DELAY_MS);
-    const end = window.setTimeout(() => setBursts((b) => b.filter((k) => k !== key)), FIREWORK_DELAY_MS + FIREWORK_MS);
+    const start = window.setTimeout(() => setBursts((b) => [...b, { key, delta }]), FIREWORK_DELAY_MS);
+    const end = window.setTimeout(
+      () => setBursts((b) => b.filter((x) => x.key !== key)),
+      FIREWORK_DELAY_MS + FIREWORK_MS,
+    );
     return () => {
       window.clearTimeout(start);
       window.clearTimeout(end);
@@ -150,8 +173,8 @@ function Figure({ id, value, unit, Icon }: { id: string; value: number; unit: st
       <span className="sr-only">{unit}: </span>
       <span className="signal-number">
         <SplitFlap value={count(value)} />
-        {bursts.map((k) => (
-          <Firework key={k} />
+        {bursts.map((b) => (
+          <Firework key={b.key} Logo={Logo} label={`+${count(b.delta)}`} />
         ))}
       </span>
       {gain > 0 ? (
