@@ -4,6 +4,8 @@
  * Zum Feinjustieren: Mausrad zoomt (zum Zeiger hin), Ziehen verschiebt, Doppelklick setzt
  * zurück. Unten links stehen die Bildkoordinaten (1920×1072) unter dem Zeiger; ein Klick
  * setzt eine Markierung und kopiert „x, y“ in die Zwischenablage.
+ * Unten liegt die echte Signalleiste; „Feuerwerk“ lässt Follower und Likes steigen
+ * (Fallblätter, Feuerwerk und „+X“ wie im Dashboard).
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -11,7 +13,30 @@ import { LivingScene } from './LivingScene';
 import { META } from './assets';
 import { SCENE_TIMES, SCENE_WEATHERS, sceneOverride, type SceneTime, type SceneWeather } from '../scene';
 import { demoFlights2d } from './lifeLayer';
+import { SignalStrip } from '../components/SignalStrip';
+import type { SocialPayload } from '../../shared/types';
+import '@fontsource/michroma/latin-400.css';
+import '@fontsource/barlow-condensed/latin-500.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '../styles/tokens.css';
+import '../styles/base.css';
 import '../styles/scene.css';
+import '../styles/layout.css';
+
+/** Testwerte für die Signalleiste (Stand beim Bau, keine Live-Abfrage). */
+function demoSocial(ig: number, ttFollowers: number, ttLikes: number): SocialPayload {
+  const t = new Date().toISOString();
+  return {
+    demoMode: false,
+    generatedAt: t,
+    items: [
+      { platform: 'instagram', account: '@daniel_westermann', followers: ig, likes: null, timestamp: t, status: 'connected', source: 'api', message: null },
+      { platform: 'tiktok', account: '@catvolunteergermany', followers: ttFollowers, likes: ttLikes, timestamp: t, status: 'connected', source: 'api', message: null },
+    ],
+  };
+}
+
+const rnd = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1));
 
 interface View {
   z: number;
@@ -227,6 +252,10 @@ function Preview() {
   const [temperature, setTemperature] = useState<number>(Number(q.get('temp') ?? 3));
   const [showFlights, setShowFlights] = useState(true);
   const [batMode, setBatMode] = useState<'auto' | 'on' | 'off'>('on');
+  const [social, setSocial] = useState({ ig: 251, ttFollowers: 81, ttLikes: 1357 });
+  /** Zufälliger Zuwachs auf allen Kennzahlen – löst Fallblätter, Feuerwerk und „+X“ aus. */
+  const fireworkTest = () =>
+    setSocial((s) => ({ ig: s.ig + rnd(1, 3), ttFollowers: s.ttFollowers + rnd(1, 2), ttLikes: s.ttLikes + rnd(2, 12) }));
 
   const btn = (active: boolean): React.CSSProperties => ({
     padding: '5px 10px',
@@ -307,7 +336,19 @@ function Preview() {
         <button type="button" style={btn(batMode !== 'off')} onClick={() => setBatMode((m) => (m === 'on' ? 'off' : 'on'))}>
           Bat-Signal
         </button>
+        <span style={{ width: 1, height: 18, background: 'rgba(255,255,255,0.2)' }} />
+        <button type="button" style={btn(false)} onClick={fireworkTest} title="Follower und Likes steigen lassen">
+          Feuerwerk
+        </button>
       </div>
+      <footer
+        className="bar bar--bottom"
+        data-ui
+        onPointerDown={(e) => e.stopPropagation()}
+        style={{ position: 'fixed', left: 12, right: 12, bottom: 12, zIndex: 10 }}
+      >
+        <SignalStrip data={demoSocial(social.ig, social.ttFollowers, social.ttLikes)} error={null} />
+      </footer>
     </div>
   );
 }

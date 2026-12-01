@@ -271,18 +271,58 @@
 .signal-list {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-1) var(--s-5);
+  align-items: center;
+  gap: var(--s-1) var(--s-6);
   font-size: 1.05rem;
   font-weight: 500;
 }
 .signal-names {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
   color: var(--c-ink);
+}
+.signal-names-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 .signal {
   display: inline-flex;
-  align-items: baseline;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.65rem;
+}
+/* Plattform-Zeichen frei auf der Leiste, in Signalorange wie die übrigen Icons */
+.signal-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--c-amber-ink);
+  font-size: 1.35rem;
+  filter: drop-shadow(0 0 4px var(--c-amber-glow));
+}
+.signal-badge svg {
+  display: block;
+}
+/* die schmale Note braucht etwas mehr Größe, um optisch gleich groß zu wirken */
+.signal-badge[data-platform='tiktok'] svg {
+  font-size: 1.45rem;
+}
+[data-status='not_connected'] .signal-badge,
+.signal-group[data-status='not_connected'] .signal-badge {
+  color: var(--c-ink-faint);
+  filter: none;
+}
+.signal-figure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.signal-figure-icon {
+  flex: none;
+  font-size: 1.15rem;
+  color: var(--c-amber-ink);
 }
 .signal-name {
   font-weight: 600;
@@ -292,20 +332,272 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* Zuwachs seit dem Öffnen des Dashboards */
+.signal-number {
+  position: relative;
+}
+.signal-gain {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-amber-ink);
+  text-shadow: 0 0 6px var(--c-amber-glow);
+  animation: gain-pop 0.6s var(--ease) both;
+}
+@keyframes gain-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.15);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Feuerwerk über einer gestiegenen Zahl wie ein echtes: Rakete mit Leuchtspur steigt hoch
+   über die Leiste, Blitz, Funken mit Schweif fliegen auseinander, sinken ab und knistern aus.
+   Zeiten passen zu RISE_MS/SPARK_MS in Firework.tsx. „forwards“ statt „both“: vor dem Start
+   bleibt alles unsichtbar (sonst leuchten die Platzpunkte schon während der Wartezeit). */
+.firework {
+  --rise: 1s;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.firework-burst {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.firework-rocket {
+  position: absolute;
+  left: calc(var(--bx) - 1px);
+  top: 0;
+  width: 2px;
+  height: 34px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #fff, var(--c-amber) 25%, rgba(255, 154, 46, 0.25) 70%, transparent);
+  filter: drop-shadow(0 0 4px var(--c-amber));
+  opacity: 0;
+  animation: fw-rocket var(--rise) cubic-bezier(0.3, 0.55, 0.4, 1) var(--delay) forwards;
+}
+.firework-flash {
+  position: absolute;
+  left: var(--bx);
+  top: var(--by);
+  width: 84px;
+  height: 84px;
+  margin: -42px 0 0 -42px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 244, 222, 0.95), rgba(255, 190, 110, 0.35) 30%, transparent 68%);
+  opacity: 0;
+  animation: fw-flash 0.55s ease-out calc(var(--delay) + var(--rise)) forwards;
+}
+/* Funke als Strich: Spitze (rechts) im Platzpunkt, Schweif zeigt zur Mitte zurück */
+.firework-spark {
+  position: absolute;
+  left: calc(var(--bx) - var(--len));
+  top: calc(var(--by) - var(--size) / 2);
+  width: var(--len);
+  height: var(--size);
+  border-radius: var(--size);
+  background: linear-gradient(90deg, transparent, currentColor 65%, #fff);
+  filter: drop-shadow(0 0 3px currentColor);
+  transform-origin: 100% 50%;
+  opacity: 0;
+  animation: fw-spark 2.4s linear calc(var(--delay) + var(--rise)) forwards;
+}
+.firework-spark--twinkle {
+  animation:
+    fw-spark 2.4s linear calc(var(--delay) + var(--rise)) forwards,
+    fw-twinkle 0.13s steps(1) calc(var(--delay) + var(--rise) + 1.3s) infinite;
+}
+@keyframes fw-rocket {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scaleY(0.6);
+  }
+  30% {
+    transform: translateY(calc(var(--by) * 0.45)) scaleY(1);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(var(--by)) scaleY(0.5);
+  }
+}
+@keyframes fw-flash {
+  0% {
+    opacity: 1;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes fw-spark {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(var(--angle)) scaleX(0.15);
+    animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1);
+  }
+  14% {
+    transform: translate(calc(var(--dx) * 0.7), calc(var(--dy) * 0.7)) rotate(var(--angle)) scaleX(1);
+    animation-timing-function: ease-out;
+  }
+  45% {
+    opacity: 1;
+    transform: translate(var(--dx), calc(var(--dy) + 8px)) rotate(var(--angle)) scaleX(0.55);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--dx) * 1.06), calc(var(--dy) + 52px)) rotate(var(--angle)) scaleX(0.12);
+  }
+}
+@keyframes fw-twinkle {
+  0% {
+    visibility: visible;
+  }
+  50% {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .firework {
+    display: none;
+  }
+  .signal-gain {
+    animation: none;
+  }
+}
+
+/* Fallblatt-Ziffern wie auf einer Abflugtafel – Plättchen bleiben in beiden Modi dunkel */
+.flap-board {
+  display: inline-block;
+  --flap-ms: 70ms;
+  --flap-bg-hi: #262e33;
+  --flap-bg-lo: #161b1e;
+  --flap-ink: #f4ecdb;
+}
+.flap-row {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.flap {
+  position: relative;
+  display: inline-block;
+  width: 0.7em;
+  height: 1.3em;
+  line-height: 1.3em;
+  perspective: 12em;
+  border-radius: 3px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 3px rgba(0, 0, 0, 0.45);
+}
+/* Mittelfuge und Achsstifte */
+.flap::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.5px);
+  height: 1px;
+  background: rgba(0, 0, 0, 0.75);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.flap-half {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  color: var(--flap-ink);
+  text-align: center;
+  backface-visibility: hidden;
+}
+.flap-half > span {
+  display: block;
+  height: 200%;
+}
+.flap-top {
+  top: 0;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(var(--flap-bg-hi), var(--flap-bg-lo));
+  transform-origin: 50% 100%;
+}
+.flap-bottom {
+  bottom: 0;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(var(--flap-bg-lo), var(--flap-bg-hi));
+  transform-origin: 50% 0;
+}
+.flap-bottom > span {
+  transform: translateY(-50%);
+}
+/* altes Blatt kippt oben weg, neues landet unten */
+.flap-leaf-out {
+  z-index: 2;
+  animation: flap-out calc(var(--flap-ms) / 2) ease-in both;
+}
+.flap-leaf-in {
+  z-index: 2;
+  animation: flap-in calc(var(--flap-ms) / 2) ease-out calc(var(--flap-ms) / 2) both;
+}
+@keyframes flap-out {
+  from {
+    transform: rotateX(0deg);
+    filter: brightness(1);
+  }
+  to {
+    transform: rotateX(-90deg);
+    filter: brightness(0.55);
+  }
+}
+@keyframes flap-in {
+  from {
+    transform: rotateX(90deg);
+    filter: brightness(0.55);
+  }
+  to {
+    transform: rotateX(0deg);
+    filter: brightness(1);
+  }
+}
+.flap-sep {
+  padding: 0 1px;
+  line-height: 1.3em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flap-leaf-out,
+  .flap-leaf-in {
+    animation: none;
+    display: none;
+  }
+}
 .signal-account {
-  font-size: var(--fs-xs);
-  color: var(--c-ink-dim);
-}
-.signal-figure {
-  white-space: nowrap;
-}
-.signal-unit {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   color: var(--c-ink-dim);
 }
 .signal-state {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--c-ink-dim);
 }
 .signal-symbol {

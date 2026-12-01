@@ -388,6 +388,7 @@ test('Abrufschutz Social: Cache, Bündelung, Wartezeit und letzter Stand bei Feh
   assert.equal(calls, 2);
   assert.equal(stale.followers, 101, 'letzter guter Wert bleibt sichtbar');
   assert.match(stale.message ?? '', /Letzter Stand/);
+  assert.equal(stale.status, 'error', 'Fehler wird angezeigt, obwohl der letzte Wert bleibt');
   clock.t += 60_000;
   await p.fetchMetric();
   assert.equal(calls, 2, 'Wartezeit nach Fehler');

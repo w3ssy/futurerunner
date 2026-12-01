@@ -144,7 +144,8 @@ export class CachedProvider implements SocialProvider {
       await this.inflight;
     }
     if (this.last && this.lastFailureAt !== null && this.lastFailureAt >= this.last.at) {
-      return { ...this.last.metric, message: 'Letzter Stand – aktueller Abruf fehlgeschlagen' };
+      // letzter guter Wert bleibt sichtbar, der Status meldet aber den Fehler
+      return { ...this.last.metric, status: 'error', message: 'Letzter Stand – aktueller Abruf fehlgeschlagen' };
     }
     if (this.last) return this.last.metric;
     throw new Error('Abruf fehlgeschlagen');

@@ -208,3 +208,55 @@ export function WaveIcon(props: IconProps) {
     </Svg>
   );
 }
+
+// ── Social: Plattform-Zeichen und Kennzahlen, gleiche Linienführung wie oben ──
+
+/** Instagram als Linienzeichen: Kamerakörper, Linse, Sucherpunkt. */
+export function InstagramIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
+      <circle cx="12" cy="12" r="3.9" />
+      <circle cx="17.1" cy="6.9" r="1.1" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+/** TikTok als Linienzeichen: Note mit Fähnchen, darunter ein leiser Versatz als Echo des Originals. */
+export function TikTokIcon(props: IconProps) {
+  const note = (
+    <>
+      <path d="M13.4 3.5v11.3a3.7 3.7 0 1 1-3.7-3.7" />
+      <path d="M13.4 3.5c.5 2.7 2.5 4.6 5.1 4.8" />
+    </>
+  );
+  return (
+    <Svg {...props} strokeLinecap="round" strokeLinejoin="round">
+      <g opacity="0.35" transform="translate(1 0.8)">
+        {note}
+      </g>
+      <g>{note}</g>
+    </Svg>
+  );
+}
+
+/** Follower: zwei Personen, die vordere vollständig. */
+export function FollowersIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="9.5" cy="8.3" r="3.3" />
+      <path d="M3.5 19.5v-.8a6 6 0 0 1 12 0v.8" />
+      <path d="M15.6 5.2a3.3 3.3 0 0 1 0 6.3" />
+      <path d="M18.2 13.6a6 6 0 0 1 2.3 4.9v1" />
+    </Svg>
+  );
+}
+
+/** Likes: Herz. */
+export function HeartIcon(props: IconProps) {
+  return (
+    <Svg {...props} strokeLinejoin="round">
+      <path d="M12 19.8S4.2 15.2 4.2 9.6A4.1 4.1 0 0 1 12 7.4a4.1 4.1 0 0 1 7.8 2.2c0 5.6-7.8 10.2-7.8 10.2Z" />
+    </Svg>
+  );
+}

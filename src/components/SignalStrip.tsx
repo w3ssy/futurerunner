@@ -1,10 +1,29 @@
+import { useEffect, useRef, useState } from 'react';
 import type { SocialConnectionStatus, SocialMetric, SocialPayload, SocialPlatform } from '../../shared/types';
 import { count, formatTime } from '../format';
+import { FollowersIcon, HeartIcon, InstagramIcon, TikTokIcon } from './Icons';
+import { Firework, FIREWORK_MS } from './Firework';
+import { SplitFlap } from './SplitFlap';
 
 const PLATFORM: Record<SocialPlatform, string> = {
   instagram: 'Instagram',
   tiktok: 'TikTok',
 };
+
+const LOGO: Record<SocialPlatform, typeof InstagramIcon> = {
+  instagram: InstagramIcon,
+  tiktok: TikTokIcon,
+};
+
+/** Plattform-Zeichen auf einer kleinen Metallplakette, wie die Tasten im Gerät. */
+function Badge({ platform }: { platform: SocialPlatform }) {
+  const Logo = LOGO[platform];
+  return (
+    <span className="signal-badge" data-platform={platform}>
+      <Logo />
+    </span>
+  );
+}
 
 /** Status immer mit Symbol und Text, nie nur über die Farbe. */
 const STATUS: Record<SocialConnectionStatus, { symbol: string; text: string }> = {
@@ -42,7 +61,14 @@ export function SignalStrip({ data, error }: Props) {
       ) : null}
       {uniform ? (
         <p className="signal-group" data-status={items[0].status}>
-          <span className="signal-names">{items.map((m) => PLATFORM[m.platform]).join(' · ')}</span>
+          <span className="signal-names">
+            {items.map((m) => (
+              <span key={m.platform} className="signal-names-item">
+                <Badge platform={m.platform} />
+                {PLATFORM[m.platform]}
+              </span>
+            ))}
+          </span>
           <StatusText status={items[0].status} />
         </p>
       ) : (
@@ -72,19 +98,74 @@ function StatusText({ status, time }: { status: SocialConnectionStatus; time?: s
 function Signal({ metric }: { metric: SocialMetric }) {
   return (
     <li className="signal" data-status={metric.status} title={[metric.account, metric.message].filter(Boolean).join(' · ') || undefined}>
-      <span className="signal-name">{PLATFORM[metric.platform]}</span>
-      {metric.account && metric.followers !== null ? <span className="signal-account">{metric.account}</span> : null}
-      {metric.followers !== null ? <Figure value={metric.followers} unit="Follower" /> : null}
-      {metric.likes !== null ? <Figure value={metric.likes} unit="Likes" /> : null}
-      <StatusText status={metric.status} time={metric.timestamp} />
+      <Badge platform={metric.platform} />
+      {metric.account && metric.followers !== null ? (
+        <span className="signal-account">
+          <span className="sr-only">{PLATFORM[metric.platform]} </span>
+          {metric.account}
+        </span>
+      ) : (
+        <span className="signal-name">{PLATFORM[metric.platform]}</span>
+      )}
+      {metric.followers !== null ? (
+        <Figure id={`${metric.platform}:followers`} value={metric.followers} unit="Follower" Icon={FollowersIcon} />
+      ) : null}
+      {metric.likes !== null ? <Figure id={`${metric.platform}:likes`} value={metric.likes} unit="Likes" Icon={HeartIcon} /> : null}
+      {/* Nur Abweichungen anzeigen – wenn alles stimmt, sprechen die Zahlen für sich */}
+      {metric.status !== 'connected' ? <StatusText status={metric.status} time={metric.timestamp} /> : null}
     </li>
   );
 }
 
-function Figure({ value, unit }: { value: number; unit: string }) {
+/**
+ * Erster Wert je Kennzahl, seit das Dashboard offen ist. Liegt außerhalb der Komponente,
+ * damit ein Umschalten der Leiste (z. B. kurz „Fehler“) den Ausgangswert nicht zurücksetzt.
+ */
+const baseline = new Map<string, number>();
+
+/** Wartet, bis die Fallblätter den neuen Wert erreicht haben, bevor das Feuerwerk startet. */
+const FIREWORK_DELAY_MS = 700;
+
+/**
+ * Kennzahl: Icon statt Wort (Wort für Screenreader und als Tooltip), Zahl als Fallblatt.
+ * Steigt die Zahl, während das Dashboard offen ist: Feuerwerk über der Zahl und „+X“
+ * dahinter (Zuwachs seit dem Öffnen).
+ */
+function Figure({ id, value, unit, Icon }: { id: string; value: number; unit: string; Icon: typeof FollowersIcon }) {
+  if (!baseline.has(id)) baseline.set(id, value);
+  const gain = value - (baseline.get(id) ?? value);
+
+  const last = useRef(value);
+  const [bursts, setBursts] = useState<number[]>([]);
+  useEffect(() => {
+    const rose = value > last.current;
+    last.current = value;
+    if (!rose || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const key = Date.now();
+    const start = window.setTimeout(() => setBursts((b) => [...b, key]), FIREWORK_DELAY_MS);
+    const end = window.setTimeout(() => setBursts((b) => b.filter((k) => k !== key)), FIREWORK_DELAY_MS + FIREWORK_MS);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(end);
+    };
+  }, [value]);
+
   return (
-    <span className="signal-figure">
-      <span className="signal-number">{count(value)}</span> <span className="signal-unit">{unit}</span>
+    <span className="signal-figure" title={`${count(value)} ${unit}${gain > 0 ? ` · +${count(gain)} seit dem Öffnen` : ''}`}>
+      <Icon className="signal-figure-icon" />
+      <span className="sr-only">{unit}: </span>
+      <span className="signal-number">
+        <SplitFlap value={count(value)} />
+        {bursts.map((k) => (
+          <Firework key={k} />
+        ))}
+      </span>
+      {gain > 0 ? (
+        <span className="signal-gain" key={gain}>
+          +{count(gain)}
+          <span className="sr-only"> seit dem Öffnen</span>
+        </span>
+      ) : null}
     </span>
   );
 }
