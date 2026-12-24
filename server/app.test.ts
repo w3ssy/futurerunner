@@ -482,7 +482,7 @@ test('Orbit TV: Programm nur mit Sitzung, Konfiguration geprüft', async () => {
   const res = await app.inject({ url: '/api/tv', headers: { cookie } });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.json().channels.map((c: { videoId: string }) => c.videoId), ['fO9e9jnhYK8', 'ROboUHfPUrU']);
-  assert.match(String(res.headers['content-security-policy']), /frame-src https:\/\/www\.youtube-nocookie\.com/);
+  assert.match(String(res.headers['content-security-policy']), /frame-src https:\/\/www\.youtube-nocookie\.com[^;]* https:\/\/studio\.x\.com/);
   const base = { DASHBOARD_PASSWORD_HASH: HASH, SESSION_SECRET: 'x'.repeat(40) };
   assert.throws(() => loadConfig({ ...base, TV_SEN_VIDEO_ID: 'https://youtube.com/x' }), /TV_SEN_VIDEO_ID/);
   assert.throws(() => loadConfig({ ...base, LL2_UPCOMING_SECONDS: '60' }), /LL2_UPCOMING_SECONDS/);

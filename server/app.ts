@@ -37,9 +37,9 @@ export interface AppDeps {
 
 const CSP = [
   "default-src 'self'",
-  // Orbit TV: offizieller YouTube-Player (IFrame-API) im datensparsamen nocookie-Modus
+  // Orbit TV: offizieller YouTube-Player (IFrame-API) im datensparsamen nocookie-Modus, X-Player für SpaceX
   "script-src 'self' https://www.youtube.com https://s.ytimg.com",
-  "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://studio.x.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https://i.ytimg.com",
   "font-src 'self' data:",

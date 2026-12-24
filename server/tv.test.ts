@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TvService, youtubeId, type TvOptions } from './tv.js';
+import { matchesMission, TvService, xBroadcastId, youtubeId, type TvOptions } from './tv.js';
 
 const T0 = Date.parse('2026-12-01T12:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -14,11 +14,12 @@ interface Ll2Launch {
   vid_urls?: { url: string; priority?: number; publisher?: string; title?: string }[];
   mission?: { name: string };
   rocket?: { configuration: { name: string } };
-  launch_service_provider?: { name: string; abbrev?: string };
+  launch_service_provider?: { id?: number; name: string; abbrev?: string };
 }
 
 const GO = { id: 1, abbrev: 'Go', name: 'Go for Launch' };
 const SUCCESS = { id: 3, abbrev: 'Success', name: 'Launch Successful' };
+const SPACEX = { id: 121, name: 'SpaceX' };
 const MIN = { id: 1, name: 'Minute' };
 
 interface Yt {
@@ -37,6 +38,11 @@ function harness(opts: Partial<TvOptions> = {}) {
     ll2Status: 200,
     ll2Calls: [] as string[],
     ytCalls: [] as string[],
+    x: {} as Record<string, object>,
+    xStatus: 200,
+    xCalls: [] as string[],
+    spacexId: null as string | null,
+    spacexCalls: 0,
     retryAfter: null as string | null,
   };
   const fetchImpl = (async (input: string | URL | Request) => {
@@ -64,6 +70,17 @@ function harness(opts: Partial<TvOptions> = {}) {
           liveStreamingDetails: { actualStartTime: v.start ?? undefined, actualEndTime: v.end ?? undefined },
         }));
       return Response.json({ items });
+    }
+    if (url.startsWith('https://api.x.com/')) {
+      state.xCalls.push(url);
+      if (state.xStatus !== 200) return new Response('', { status: state.xStatus });
+      return Response.json({ broadcasts: Object.fromEntries(new URL(url).searchParams.getAll('ids').map((id) => [id, state.x[id] ?? {}])) });
+    }
+    if (url.startsWith('https://content.spacex.com/')) {
+      state.spacexCalls++;
+      if (url.endsWith('/upcoming')) return Response.json([{ link: 'sl-15-2' }, { link: 'sl-15-21' }]);
+      assert.match(url, /\/missions\/sl-15-21$/);
+      return Response.json({ webcasts: state.spacexId ? [{ videoId: state.spacexId, streamingVideoType: 'x-live-studio' }] : [] });
     }
     throw new Error(`unerwartete URL ${url}`);
   }) as typeof fetch;
@@ -99,7 +116,7 @@ test('TV: YouTube-IDs aus üblichen Links', () => {
 test('TV: nächster Start, geschätzt, Replay = jüngster Start mit YouTube, X nur als Link', async () => {
   const { service, state } = harness();
   state.upcoming = [
-    { id: 'b', name: 'Falcon 9 | Starlink', net: iso(T0 + 5 * 3_600_000), net_precision: MIN, status: GO, mission: { name: 'Starlink 12-3' }, rocket: { configuration: { name: 'Falcon 9' } }, launch_service_provider: { name: 'SpaceX' }, vid_urls: [{ url: 'https://x.com/i/broadcasts/1', priority: 10, publisher: 'X' }] },
+    { id: 'b', name: 'Falcon 9 | Starlink', net: iso(T0 + 5 * 3_600_000), net_precision: MIN, status: GO, mission: { name: 'Starlink 12-3' }, rocket: { configuration: { name: 'Falcon 9' } }, launch_service_provider: SPACEX, vid_urls: [{ url: 'https://x.com/i/broadcasts/1', priority: 10, publisher: 'X' }] },
     { id: 'a', name: 'Long March 2D | ?', net: iso(T0 + 2 * 3_600_000), net_precision: { id: 2, name: 'Hour' }, status: GO },
   ];
   state.previous = [
@@ -107,8 +124,10 @@ test('TV: nächster Start, geschätzt, Replay = jüngster Start mit YouTube, X n
     { id: 'p1', name: 'Ariane 6 | LE-04', net: iso(T0 - 26 * 3_600_000), status: SUCCESS, mission: { name: 'LE-04' }, vid_urls: [yt('REPLAYaaaaa', 9), yt('REPLAYbbbbb', 8)] },
   ];
   const p = await service.get();
-  assert.equal(p.next?.id, 'a', 'frühester künftiger Start');
-  assert.equal(p.next?.estimated, true, 'Stunden-Genauigkeit gilt als geschätzt');
+  assert.equal(p.next?.id, 'b', 'SpaceX hat Vorrang vor einem früheren Start');
+  assert.equal(p.next?.spacex, true);
+  assert.equal(p.upcoming[0].id, 'a', 'Liste bleibt zeitlich sortiert');
+  assert.equal(p.upcoming[0].estimated, true, 'Stunden-Genauigkeit gilt als geschätzt');
   assert.equal(p.upcoming[1].estimated, false);
   assert.equal(p.upcoming[1].webcasts[0].kind, 'x');
   assert.equal(p.replay?.launch.id, 'p1', 'jüngster Start mit YouTube-Webcast');
@@ -118,6 +137,125 @@ test('TV: nächster Start, geschätzt, Replay = jüngster Start mit YouTube, X n
   assert.deepEqual(p.live, [], 'ohne Schlüssel kein automatisches Umschalten');
   assert.equal(p.channels[0].status, 'unknown');
   assert.equal(state.ytCalls.length, 0, 'ohne Schlüssel keine YouTube-Anfrage');
+});
+
+test('TV: SpaceX hat Vorrang bei Live und Replay, andere Anbieter als Rückfall', async () => {
+  const { service, state, clock } = harness({ youtubeApiKey: 'k' });
+  const other = { id: 147, name: 'Rocket Lab' };
+  state.upcoming = [
+    { id: 'o', name: 'Electron', net: iso(T0 + 5 * 60_000), net_precision: MIN, status: GO, launch_service_provider: other, vid_urls: [yt('OTHERLIVEaa')] },
+    { id: 's', name: 'Falcon 9', net: iso(T0 + 20 * 60_000), net_precision: MIN, status: GO, launch_service_provider: SPACEX, vid_urls: [yt('SPACEXLIVEa')] },
+  ];
+  // Vier jüngere Starts anderer Anbieter dürfen die Prüfung des SpaceX-Replays nicht verdrängen
+  state.previous = [
+    ...[1, 2, 3, 4].map((i) => ({ id: `o${i}`, name: 'Electron', net: iso(T0 - i * 3_600_000), status: SUCCESS, launch_service_provider: other, vid_urls: [yt(`OTHERREPLA${i}`)] })),
+    { id: 'sp', name: 'Falcon 9', net: iso(T0 - 48 * 3_600_000), status: SUCCESS, launch_service_provider: SPACEX, vid_urls: [yt('SPACEXREPLA')] },
+  ];
+  state.yt = [
+    { id: 'OTHERLIVEaa', start: iso(T0) },
+    { id: 'SPACEXLIVEa', start: iso(T0) },
+    { id: 'SPACEXREPLA' },
+    ...[1, 2, 3, 4].map((i) => ({ id: `OTHERREPLA${i}` })),
+  ];
+  let p = await service.get();
+  assert.deepEqual(p.live.map((l) => [l.videoId, l.spacex]), [['SPACEXLIVEa', true], ['OTHERLIVEaa', false]]);
+  assert.deepEqual(p.onAir.slice(0, 2).map((l) => l.id), ['s', 'o']);
+  assert.equal(p.replay?.launch.id, 'sp');
+  assert.equal(p.replay?.embeddable, true, 'SpaceX-Replay wurde geprüft');
+
+  // Ohne SpaceX: nächster bzw. jüngster Start eines anderen Anbieters
+  state.upcoming = [state.upcoming[0]];
+  state.previous = state.previous.slice(0, 4);
+  clock.t += 61 * 60_000;
+  state.upcoming[0].net = iso(clock.t + 5 * 3_600_000);
+  p = await service.get();
+  assert.equal(p.next?.id, 'o');
+  assert.equal(p.replay?.launch.id, 'o1');
+});
+
+const NET = T0 + 40 * 60_000;
+const starlink = (over: Partial<Ll2Launch> = {}): Ll2Launch => ({
+  id: 's', name: 'Falcon 9 | Starlink Group 15-21', mission: { name: 'Starlink Group 15-21' }, net: iso(NET), net_precision: MIN, status: GO, launch_service_provider: SPACEX, ...over,
+});
+const xCast = (id: string) => ({ url: `https://x.com/i/broadcasts/${id}`, priority: 10, publisher: 'X' });
+
+test('TV + X: Broadcast-IDs und Zuordnung der SpaceX-Missionen', () => {
+  assert.equal(xBroadcastId('https://x.com/i/broadcasts/2YRrVkRznZoApm'), '2YRrVkRznZoApm');
+  assert.equal(xBroadcastId('https://x.com/SpaceX'), null);
+  assert.equal(xBroadcastId('https://evil.test/i/broadcasts/2YRrVkRznZoApm'), null);
+  assert.equal(matchesMission('Falcon 9 Block 5 | Starlink Group 15-21', 'sl-15-21'), true);
+  assert.equal(matchesMission('Falcon 9 Block 5 | Starlink Group 15-21', 'sl-15-2'), false);
+  assert.equal(matchesMission('Falcon 9 Block 5 | USSF-494', 'ussf494'), true);
+  assert.equal(matchesMission('Starship | Flight 16', 'starship-flight-1'), false);
+});
+
+test('TV + X: Originalstream ohne YouTube-Schlüssel, nur solange er läuft, danach als Replay', async () => {
+  const { service, state, clock } = harness();
+  state.upcoming = [starlink({ vid_urls: [yt('YTxxxxxxxxx', 1), xCast('XLIVEaaaaaaaaa')] })];
+  state.x.XLIVEaaaaaaaaa = { state: 'NOT_STARTED' };
+  let p = await service.get();
+  assert.deepEqual(p.live, [], 'geplant ist nicht live');
+  assert.equal(p.youtube.checkPhase, true);
+  await service.get();
+  assert.equal(state.xCalls.length, 1, 'höchstens einmal pro Minute');
+
+  state.x.XLIVEaaaaaaaaa = { state: 'RUNNING', start_ms: String(T0 + 60_000), status: 'Starlink Mission' };
+  clock.t += 61_000;
+  p = await service.get();
+  assert.deepEqual(p.live.map((l) => [l.player, l.videoId, l.publisher]), [['x', 'XLIVEaaaaaaaaa', 'SpaceX']]);
+  assert.equal(state.spacexCalls, 0, 'ID bekannt → keine Anfrage bei SpaceX');
+
+  state.x.XLIVEaaaaaaaaa = { state: 'ENDED', start_ms: String(T0), end_ms: String(NET + 3_600_000), available_for_replay: true };
+  state.previous = [starlink({ status: SUCCESS, vid_urls: [yt('YTxxxxxxxxx', 1), xCast('XLIVEaaaaaaaaa')] })];
+  state.upcoming = [];
+  clock.t = NET + 65 * 60_000;
+  p = await service.get();
+  assert.deepEqual(p.live, []);
+  assert.equal(p.replay?.webcast.broadcastId, 'XLIVEaaaaaaaaa', 'Original vor YouTube');
+  assert.equal(p.replay?.embeddable, true);
+});
+
+test('TV + X: beim Eintritt in die Prüfphase sofort prüfen, nicht erst nach 15 Minuten', async () => {
+  const { service, state, clock } = harness();
+  state.upcoming = [starlink({ net: iso(T0 + 62 * 60_000), vid_urls: [xCast('XLIVEaaaaaaaaa')] })];
+  state.x.XLIVEaaaaaaaaa = { state: 'NOT_STARTED' };
+  await service.get();
+  state.x.XLIVEaaaaaaaaa = { state: 'RUNNING', start_ms: String(T0 + 60_000) };
+  clock.t += 3 * 60_000;
+  assert.equal((await service.get()).live.length, 1);
+});
+
+test('TV + X: ID von SpaceX; Übertragung eines abgebrochenen Versuchs zählt nicht, neue ID wird gefunden', async () => {
+  const { service, state, clock } = harness();
+  state.upcoming = [starlink()];
+  state.spacexId = 'XOLDaaaaaaaaaa';
+  state.x.XOLDaaaaaaaaaa = { state: 'ENDED', start_ms: String(T0 - 9e7), end_ms: String(T0 - 8.9e7), available_for_replay: true };
+  let p = await service.get();
+  assert.equal(state.spacexCalls, 2);
+  assert.deepEqual(p.next?.webcasts, [], 'abgebrochener Versuch wird nicht verlinkt');
+  clock.t += 5 * 60_000;
+  await service.get();
+  assert.equal(state.spacexCalls, 2, 'bei SpaceX höchstens alle 10 Minuten');
+
+  state.spacexId = 'XNEWaaaaaaaaaa';
+  state.x.XNEWaaaaaaaaaa = { state: 'RUNNING', start_ms: String(T0) };
+  clock.t += 5 * 60_000;
+  p = await service.get();
+  assert.deepEqual(p.live.map((l) => l.videoId), ['XNEWaaaaaaaaaa']);
+});
+
+test('TV + X: Statusabfrage gestört → X-Player nur rund um T-0, mit Pause nach 429', async () => {
+  const { service, state, clock } = harness();
+  state.upcoming = [starlink({ vid_urls: [xCast('XLIVEaaaaaaaaa')] })];
+  state.xStatus = 429;
+  assert.deepEqual((await service.get()).live, []);
+  clock.t += 10 * 60_000;
+  await service.get();
+  assert.equal(state.xCalls.length, 1, '15 Minuten Pause');
+  clock.t = NET - 4 * 60_000;
+  assert.equal((await service.get()).live[0]?.player, 'x');
+  clock.t = NET + 31 * 60_000;
+  assert.deepEqual((await service.get()).live, []);
 });
 
 test('TV: verschobener Start wird erkannt und mit altem Termin gekennzeichnet', async () => {

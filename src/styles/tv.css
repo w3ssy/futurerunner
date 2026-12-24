@@ -370,6 +370,51 @@
   text-transform: uppercase;
   color: var(--tv-amber);
 }
+/* Countdown vor einem SpaceX-Start (Größen relativ zum Gehäuse) */
+.tv-launch {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.8cqi;
+  padding: 0 8% 9%;
+  text-align: center;
+  line-height: 1.15;
+  background: rgba(2, 6, 9, 0.62);
+  color: var(--tv-lcd-ink);
+}
+/* Kennzeichnung nach unten, sonst liegt sie auf dem Schriftzug */
+.tv-standby:has(.tv-launch) .tv-standby-tag {
+  top: auto;
+  bottom: 5%;
+}
+.tv-launch-brand {
+  font-family: var(--f-display);
+  font-size: 4.6cqi;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.tv-launch-status {
+  font-size: 3cqi;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.tv-launch-clock {
+  font-family: var(--f-display);
+  font-size: 7cqi;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--tv-amber);
+}
+.tv-launch-name {
+  font-size: 4cqi;
+  font-weight: 700;
+}
+.tv-launch-meta {
+  font-size: 3.2cqi;
+}
 @keyframes static-noise {
   50% {
     background-position: 3px 2px, -2px 1px, 0 0;
@@ -428,6 +473,10 @@
   border-color: #ff6a4a;
   color: #ff8a6e;
 }
+.tv-badge[data-kind='countdown'] {
+  border-color: var(--tv-amber);
+  color: #ffbf7a;
+}
 .tv-program {
   min-width: 0;
   font-weight: 600;
@@ -464,6 +513,10 @@
 .tv-next {
   display: grid;
   gap: 0;
+}
+.tv-next[data-soon] .tv-field,
+.tv-next[data-soon] .tv-next-name {
+  color: #ffbf7a;
 }
 .tv-next-when {
   font-weight: 600;

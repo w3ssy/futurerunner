@@ -94,6 +94,14 @@ export function countdown(iso: string, now: number): string {
   return `${sign} ${m} Min.`;
 }
 
+/** Sekundengenau für den Countdown-Bildschirm: „T− 00:42:10“. */
+export function countdownClock(iso: string, now: number): string {
+  const diff = Date.parse(iso) - now;
+  const s = Math.floor(Math.abs(diff) / 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${diff >= 0 ? 'T−' : 'T+'} ${two(Math.floor(s / 3600))}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
+}
+
 const LAUNCH_STATUS: Record<number, string> = {
   1: 'Go',
   2: 'Termin offen',

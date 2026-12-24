@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TvLaunch, TvPayload, TvWebcast } from '../../shared/types';
-import { countdown, formatTime, launchStatus, launchWhen } from '../format';
+import { countdown, countdownClock, formatTime, launchStatus, launchWhen } from '../format';
+import { XPlayer } from './XPlayer';
 import { YouTubePlayer } from './YouTubePlayer';
 import { WarningIcon } from './Icons';
 import shellImg from '../assets/design/orbit-tv-shell.webp';
@@ -16,8 +17,15 @@ const MODES: { value: Mode; label: string }[] = [
 ];
 /** Fehlgeschlagene Videos werden so lange übersprungen, danach erneut versucht. */
 const FAIL_TTL_MS = 10 * 60_000;
+/** Countdown-Bildschirm in AUTO: von 60 Minuten vor bis 15 Minuten nach einem SpaceX-Termin. */
+const COUNTDOWN_BEFORE_MS = 60 * 60_000;
+const COUNTDOWN_AFTER_MS = 15 * 60_000;
+/** Ab hier wird der nächste SpaceX-Start in der Programmanzeige hervorgehoben. */
+const SOON_MS = 24 * 60 * 60_000;
+const SPACEX_X_URL = 'https://x.com/SpaceX';
 
 interface Target {
+  player: 'youtube' | 'x';
   videoId: string;
   kind: 'iss' | 'live' | 'replay';
   program: string;
@@ -79,6 +87,16 @@ function hostOf(url: string): string {
 const via = (w: TvWebcast) => (w.kind === 'youtube' ? `${w.publisher ?? 'YouTube'} · YouTube` : w.kind === 'x' ? `${w.publisher && w.publisher !== 'X' ? `${w.publisher} · ` : ''}X` : w.publisher ?? hostOf(w.url));
 const launchTitle = (l: TvLaunch) => l.mission ?? l.name;
 
+/** SpaceX-Start, der unmittelbar bevorsteht oder gerade läuft; nur mit minutengenauem, bestätigtem Termin. */
+function imminentSpacex(data: TvPayload, now: number): TvLaunch | null {
+  return (
+    data.upcoming.find((l) => {
+      const diff = Date.parse(l.net) - now;
+      return l.spacex && !l.estimated && diff <= COUNTDOWN_BEFORE_MS && diff >= -COUNTDOWN_AFTER_MS;
+    }) ?? null
+  );
+}
+
 interface Props {
   data: TvPayload | null;
   error: string | null;
@@ -100,10 +118,12 @@ export function OrbitTv({ data, error, now }: Props) {
   // ── Sender bestimmen ────────────────────────────────────────────────
   const external: ExternalLink[] = [];
   let target: Target | null = null;
+  let upcomingLaunch: TvLaunch | null = null; // Countdown statt Video
 
   const issChannel = data?.channels.find((c) => c.status !== 'offline' && c.status !== 'blocked' && !isFailed(c.videoId)) ?? null;
-  const issTarget: Target | null = issChannel
+  const issTarget: Target | null = issChannel && !apiDown
     ? {
+        player: 'youtube',
         videoId: issChannel.videoId,
         kind: 'iss',
         program: `ISS live · ${issChannel.key === 'sen' ? 'Sen 4K' : 'NASA HD'}`,
@@ -112,33 +132,54 @@ export function OrbitTv({ data, error, now }: Props) {
       }
     : null;
 
-  if (data && !apiDown) {
+  // Ohne YouTube-Player bleiben X-Übertragungen und Countdown verfügbar
+  if (data) {
     if (mode === 'auto') {
-      const live = data.live.filter((b) => !isFailed(b.videoId));
-      // Stabil bleiben: laufende Übertragung behalten, solange sie live ist
-      const pick = live.find((b) => b.videoId === sticky.current) ?? live[0] ?? null;
+      const live = data.live.filter((b) => !isFailed(b.videoId) && (b.player === 'x' || !apiDown));
+      const soon = imminentSpacex(data, now);
+      // Vorrang: SpaceX live → Countdown zum SpaceX-Start → andere Starts live → ISS
+      const spacexLive = live.filter((b) => b.spacex);
+      const pool = spacexLive.length > 0 ? spacexLive : soon ? [] : live;
+      // Originalstream auf X zuerst; sonst laufende Übertragung behalten, solange sie live ist
+      const pick = pool.find((b) => b.player === 'x') ?? pool.find((b) => b.videoId === sticky.current) ?? pool[0] ?? null;
+      if (!pick) upcomingLaunch = soon;
       sticky.current = pick?.videoId ?? null;
       target = pick
         ? {
+            player: pick.player,
             videoId: pick.videoId,
             kind: 'live',
-            program: `Live · ${pick.launchName}`,
-            sourceName: `${pick.publisher ?? 'YouTube'} · YouTube`,
+            program: `Live · ${pick.spacex ? 'SpaceX · ' : ''}${pick.launchName}`,
+            sourceName: pick.player === 'x' ? `${pick.publisher ?? 'X'} · X` : `${pick.publisher ?? 'YouTube'} · YouTube`,
             sourceUrl: pick.url,
           }
-        : issTarget;
+        : upcomingLaunch
+          ? null
+          : issTarget;
+      if (upcomingLaunch) {
+        // Noch nicht live: Link zum Originalstream auf X
+        const w = upcomingLaunch.webcasts.find((x) => x.kind === 'x') ?? upcomingLaunch.webcasts[0];
+        external.push({
+          key: upcomingLaunch.id,
+          text: w ? 'Übertragung zum Start' : 'Noch keine Übertragung gemeldet',
+          url: w?.url ?? SPACEX_X_URL,
+          via: w ? via(w) : 'SpaceX · X',
+        });
+      }
       // Übertragungen, die hier nicht laufen (X, gesperrt, nicht bestätigt): Link zum Anbieter
       for (const l of data.onAir) {
-        if (pick && pick.launchId === l.id) continue;
+        if ((pick && pick.launchId === l.id) || upcomingLaunch?.id === l.id) continue;
         const w = l.webcasts.find((x) => x.kind !== 'youtube') ?? l.webcasts[0];
         external.push({ key: l.id, text: `${launchTitle(l)} – Übertragungsfenster läuft`, url: w.url, via: via(w) });
       }
     } else if (mode === 'replay') {
       const r = data.replay;
-      const playable = r?.webcast.videoId && r.embeddable !== false && !isFailed(r.webcast.videoId);
-      if (r && playable) {
+      const id = r?.webcast.broadcastId ?? r?.webcast.videoId;
+      const onX = !!r?.webcast.broadcastId;
+      if (r && id && r.embeddable !== false && !isFailed(id) && (onX || !apiDown)) {
         target = {
-          videoId: r.webcast.videoId!,
+          player: onX ? 'x' : 'youtube',
+          videoId: id,
           kind: 'replay',
           program: `Replay · ${launchTitle(r.launch)} · ${launchWhen(r.launch.net, r.launch.precision?.id ?? null)}`,
           sourceName: via(r.webcast),
@@ -167,6 +208,15 @@ export function OrbitTv({ data, error, now }: Props) {
   let screen: ReactNode;
   if (!on) {
     screen = <p className="tv-off">Aus</p>;
+  } else if (target?.player === 'x') {
+    screen = (
+      <XPlayer
+        key={target.videoId}
+        broadcastId={target.videoId}
+        title={`Orbit TV: ${target.program}`}
+        autoplay={!reducedMotion}
+      />
+    );
   } else if (target) {
     screen = (
       <YouTubePlayer
@@ -177,6 +227,12 @@ export function OrbitTv({ data, error, now }: Props) {
         onError={onError}
         onEnded={onEnded}
       />
+    );
+  } else if (upcomingLaunch) {
+    screen = (
+      <Standby>
+        <LaunchCountdown launch={upcomingLaunch} now={now} />
+      </Standby>
     );
   } else if (!data) {
     screen = (
@@ -197,10 +253,12 @@ export function OrbitTv({ data, error, now }: Props) {
     );
   }
 
-  const program = !on ? 'Ausgeschaltet' : target ? target.program : data ? 'Kein Signal' : '–';
+  // Der X-Player regelt seinen Ton selbst, der Drehknopf erreicht ihn nicht
+  const ownSound = target?.player === 'x';
+  const program = !on ? 'Ausgeschaltet' : target ? target.program : upcomingLaunch ? `SpaceX · ${launchTitle(upcomingLaunch)}` : data ? 'Kein Signal' : '–';
 
   return (
-    <section className="tv" aria-labelledby="tv-title" data-power={power} data-kind={on ? target?.kind ?? 'none' : 'off'}>
+    <section className="tv" aria-labelledby="tv-title" data-power={power} data-kind={on ? target?.kind ?? (upcomingLaunch ? 'countdown' : 'none') : 'off'}>
       {/* Gehäuse aus dem Grafikpaket (orbit-tv-shell.webp, 1374×1145). Bild, Netzschalter,
           Drehknopf und Tasten liegen als echte Elemente auf den Stellen der Grafik. */}
       <div className="tv-set">
@@ -225,9 +283,9 @@ export function OrbitTv({ data, error, now }: Props) {
           className="tv-knob"
           aria-pressed={!muted}
           aria-label="Ton"
-          title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+          title={ownSound ? 'Ton direkt im X-Player regeln' : muted ? 'Ton einschalten' : 'Ton ausschalten'}
           onClick={() => setMuted((v) => !v)}
-          disabled={!on}
+          disabled={!on || ownSound}
         >
           <img src={knobImg} alt="" width={256} height={256} data-pos={muted ? 'off' : 'on'} />
         </button>
@@ -240,7 +298,7 @@ export function OrbitTv({ data, error, now }: Props) {
               data-mode={m.value}
               aria-pressed={mode === m.value}
               onClick={() => setMode(m.value)}
-              title={m.value === 'auto' && data && !data.youtube.enabled ? 'Ohne YouTube-Schlüssel bleibt Auto bei der ISS' : undefined}
+              title={m.value === 'auto' && data && !data.youtube.enabled ? 'Ohne YouTube-Schlüssel schaltet Auto nur auf X-Übertragungen um' : undefined}
             >
               <span className="tv-key-cap">{m.label}</span>
             </button>
@@ -256,9 +314,13 @@ export function OrbitTv({ data, error, now }: Props) {
               <span className="tv-badge" data-kind={target.kind}>
                 {target.kind === 'replay' ? '▶ Replay' : '● Live'}
               </span>
+            ) : on && upcomingLaunch ? (
+              <span className="tv-badge" data-kind="countdown">
+                Countdown
+              </span>
             ) : null}
             <span className="tv-program">{program}</span>
-            {on ? <span className="tv-badge tv-badge--sound">{muted ? 'Ton aus' : 'Ton an'}</span> : null}
+            {on && !upcomingLaunch ? <span className="tv-badge tv-badge--sound">{ownSound ? 'Ton im Player' : muted ? 'Ton aus' : 'Ton an'}</span> : null}
             {on && target ? (
               <a className="tv-source" href={target.sourceUrl} target="_blank" rel="noopener noreferrer">
                 <span className="sr-only">Quelle: </span>
@@ -304,13 +366,32 @@ function Standby({ children }: { children: ReactNode }) {
   );
 }
 
+/** Bildschirm kurz vor einem SpaceX-Start, bis die Übertragung bestätigt live ist. */
+function LaunchCountdown({ launch, now }: { launch: TvLaunch; now: number }) {
+  const before = Date.parse(launch.net) > now;
+  // Abweichungen vom Status „Go“ (z. B. „Angehalten“, „Im Flug“) nennen
+  const status = launch.status.id !== 1 ? launchStatus(launch.status.id, launch.status.name) : before ? 'Start in' : 'Startzeit erreicht';
+  return (
+    <div className="tv-launch">
+      <p className="tv-launch-brand">SpaceX</p>
+      <p className="tv-launch-status">{status}</p>
+      <p className="tv-launch-clock" role="timer">
+        {countdownClock(launch.net, now)}
+      </p>
+      <p className="tv-launch-name">{launchTitle(launch)}</p>
+      <p className="tv-launch-meta">{[launch.rocket, launchWhen(launch.net, launch.precision?.id ?? null)].filter(Boolean).join(' · ')}</p>
+    </div>
+  );
+}
+
 function NextLaunch({ data, now }: { data: TvPayload | null; now: number }) {
   if (!data) return null;
   const n = data.next;
+  const soon = !!n?.spacex && !n.estimated && Date.parse(n.net) - now <= SOON_MS;
   return (
-    <div className="tv-next">
+    <div className="tv-next" data-soon={soon || undefined}>
       <p className="tv-line">
-        <span className="tv-field">Nächster Start</span>
+        <span className="tv-field">{n?.spacex ? 'Nächster SpaceX-Start' : 'Nächster Start'}</span>
         {n ? (
           <span className="tv-next-when">
             {launchWhen(n.net, n.precision?.id ?? null)}

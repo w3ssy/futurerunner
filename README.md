@@ -57,7 +57,7 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Login-Sperre: Nach 5 Fehlversuchen innerhalb von 15 Minuten wird die IP 15 Minuten gesperrt. Zusätzlich gibt es eine globale Grenze von 50 Fehlversuchen. Wird sie erreicht, ist der Login für alle gesperrt, auch für dich. Das ist der Schutz gegen verteilte Angriffe. Alle Werte lassen sich in `.env` anpassen.
 - `/api/session`, `/api/weather`, `/api/news`, `/api/tv` und `/api/social` verlangen eine gültige Sitzung. Login, Logout und die Passwortänderung (`/api/password`, zusätzlich mit Sitzung) lehnen fremde `Origin`-Header ab.
 - Das Frontend-Bundle enthält keine Umgebungsvariablen und keine Daten, alles wird nach dem Login per API geladen. Dazu kommen CSP, `X-Frame-Options: DENY`, `no-store` für die API und `noindex`.
-- Die CSP erlaubt zusätzlich nur den YouTube-Player (`youtube-nocookie.com`, `youtube.com/iframe_api`). Die Referrer-Policy ist `strict-origin-when-cross-origin`, weil YouTube-Einbettungen ohne Referer nicht laufen. Dabei wird nur die Origin übertragen. Externe Links tragen weiterhin `noreferrer`.
+- Die CSP erlaubt zusätzlich nur den YouTube-Player (`youtube-nocookie.com`, `youtube.com/iframe_api`) und den X-Player (`studio.x.com`). Die Referrer-Policy ist `strict-origin-when-cross-origin`, weil YouTube-Einbettungen ohne Referer nicht laufen. Dabei wird nur die Origin übertragen. Externe Links tragen weiterhin `noreferrer`.
 
 ## Wetter
 
@@ -102,17 +102,19 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 
 ## Orbit TV
 
-Kleiner Röhrenfernseher neben der Wetteranzeige. Er startet stumm, lässt sich ausschalten und merkt sich Modus und Ein/Aus im Browser.
+Kleiner Röhrenfernseher neben der Wetteranzeige, mit SpaceX als Hauptprogramm. Er startet stumm, lässt sich ausschalten und merkt sich Modus und Ein/Aus im Browser.
 
 | Modus | Verhalten |
 | --- | --- |
-| **AUTO** | ISS-Livebild von Sen, Ersatz NASA. Läuft zu einem Start eine bestätigte YouTube-Übertragung, schaltet AUTO dorthin und nach deren Ende zurück zur ISS. Laufen mehrere gleichzeitig, bleibt die aktuelle. |
+| **AUTO** | Reihenfolge: SpaceX-Start live → Countdown zum SpaceX-Start (60 Minuten vor bis 15 Minuten nach T-0, nur bei bestätigtem, minutengenauem Termin) → andere Starts live → ISS (Sen, Ersatz NASA). Umgeschaltet wird auf den Originalstream von SpaceX (X-Player), sonst auf bestätigte YouTube-Übertragungen. Laufen mehrere gleichrangige, bleibt die aktuelle. |
 | **ISS** | Immer ISS (Sen, bei Ausfall NASA). Bleibt aktiv, bis AUTO gewählt wird. |
-| **REPLAY** | Webcast des jüngsten Starts mit abspielbarem YouTube-Video. |
+| **REPLAY** | Aufzeichnung des jüngsten SpaceX-Starts: Original auf X (startet per Klick), sonst YouTube; ersatzweise ein anderer Anbieter. |
 
+- **SpaceX zuerst:** „Nächster SpaceX-Start“ zeigt immer den nächsten SpaceX-Termin, auch wenn ein anderer Anbieter früher startet; in den letzten 24 Stunden hervorgehoben. YouTube-Übertragungen Dritter (z. B. Spaceflight Now) sind der Ersatz, wenn der Originalstream fehlt.
+- **X-Player:** SpaceX überträgt auf X. Eingebettet wird `studio.x.com/embed/broadcast/<ID>`, wie auf spacex.com. Die ID kommt aus der Launch Library, in den letzten 24 Stunden vor dem Start ersatzweise von `content.spacex.com` (höchstens alle 10 Minuten). Live ist ein Broadcast nur, wenn `api.x.com/1.1/broadcasts/show.json` `RUNNING` meldet, geprüft von 60 Minuten vor bis 90 Minuten nach T-0 einmal pro Minute, sonst alle 15 Minuten. Endete ein Broadcast vor T-0, stammt er von einem abgebrochenen Versuch und wird ignoriert. Ist die Statusabfrage gestört, erscheint der Player von 5 Minuten vor bis 30 Minuten nach T-0 auch ohne Bestätigung. Beide Schnittstellen brauchen keinen Schlüssel, sind aber nicht offiziell dokumentiert und können sich ändern. Den Ton regelt der X-Player selbst, der Drehknopf ist dann gesperrt.
 - **Quellen:** [Sen](https://www.youtube.com/@Sen) (`TV_SEN_VIDEO_ID`) und NASA (`TV_NASA_VIDEO_ID`) als Video-IDs in `.env`. Startdaten aus der [Launch Library 2](https://thespacedevs.com/llapi) v2.3.0 (`mode=detailed`, Feld `vid_urls`).
-- **Umschalten in AUTO** nur mit `YOUTUBE_API_KEY`: Alle bekannten Kandidaten werden gebündelt mit `videos.list` geprüft. Umgeschaltet wird nur bei gesetztem `actualStartTime`, leerem `actualEndTime` und `status.embeddable = true`. Die Prüfphase läuft von 30 Minuten vor bis 90 Minuten nach dem Starttermin, dort einmal pro Minute, sonst alle 15 Minuten. Bei 403/429 pausiert die Prüfung eine Stunde. Der Schlüssel verlässt den Server nie.
-- **Nicht einbettbar:** X, gesperrte Einbettungen und andere Anbieter zeigen „Beim Anbieter ansehen“, der aktuelle Sender läuft weiter. Meldet der Player einen Fehler, wird das Video 10 Minuten übersprungen. Fallen beide ISS-Sender aus, erscheint „Kein Signal“ mit dem nächsten bekannten Start.
+- **Umschalten auf YouTube** nur mit `YOUTUBE_API_KEY`: Alle bekannten Kandidaten werden gebündelt mit `videos.list` geprüft. Umgeschaltet wird nur bei gesetztem `actualStartTime`, leerem `actualEndTime` und `status.embeddable = true`. Die Prüfphase läuft von 30 Minuten vor bis 90 Minuten nach dem Starttermin, dort einmal pro Minute, sonst alle 15 Minuten. Bei 403/429 pausiert die Prüfung eine Stunde. Der Schlüssel verlässt den Server nie.
+- **Nicht einbettbar:** Gesperrte Einbettungen und andere Anbieter zeigen „Beim Anbieter ansehen“, der aktuelle Sender läuft weiter. Meldet der Player einen Fehler, wird das Video 10 Minuten übersprungen. Fallen beide ISS-Sender aus, erscheint „Kein Signal“ mit dem nächsten bekannten Start.
 - **Termine** in Europe/Berlin, so genau wie die Quelle sie kennt. „≈ geschätzt“ bei Stunden- oder gröberer Genauigkeit und bei Status TBD/TBC. „↷ verschoben“ mit altem Termin, wenn sich T-0 um mindestens 15 Minuten nach hinten bewegt. Verschiebungen werden ab dem Start des Dienstes beobachtet.
 - **Launch Library schonen:** Kommende Starts alle 15 Minuten, vergangene stündlich, für alle Tabs gemeinsam. Ein eigenes Stundenbudget (Standard 12 von 15 erlaubten) gilt für alle Anfragen zusammen. Bei 429 folgt eine Pause laut Serverangabe, mindestens 15 Minuten und mit jeder weiteren 429 doppelt so lang (höchstens 2 h). Ohne Startdaten bleibt die ISS verfügbar.
 - **Streamwechsel:** Wenn Sen oder NASA eine neue Live-ID vergeben, die neue ID unter `youtube.com/@Sen/live` bzw. `@NASA/live` ablesen und in `.env` eintragen.

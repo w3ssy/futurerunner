@@ -284,6 +284,8 @@ export interface TvWebcast {
   kind: TvWebcastKind;
   /** Nur bei YouTube-Links mit erkennbarer Video-ID. */
   videoId: string | null;
+  /** Nur bei X-Broadcasts (x.com/i/broadcasts/…). */
+  broadcastId: string | null;
   publisher: string | null;
   title: string | null;
   language: string | null;
@@ -297,6 +299,8 @@ export interface TvLaunch {
   mission: string | null;
   rocket: string | null;
   provider: string | null;
+  /** Start von SpaceX – hat im Programm Vorrang. */
+  spacex: boolean;
   location: string | null;
   net: string;
   /** Genauigkeit des Termins laut Launch Library: 0 Sekunde, 1 Minute, 2 Stunde, … 7 Monat. */
@@ -326,9 +330,12 @@ export interface TvChannel {
 
 /** Bestätigte, einbettbare Live-Übertragung zu einem Start. */
 export interface TvLiveBroadcast {
+  player: 'youtube' | 'x';
+  /** YouTube-Video-ID bzw. X-Broadcast-ID. */
   videoId: string;
   launchId: string;
   launchName: string;
+  spacex: boolean;
   title: string | null;
   publisher: string | null;
   startedAt: string;
@@ -338,7 +345,7 @@ export interface TvLiveBroadcast {
 export interface TvReplay {
   launch: TvLaunch;
   webcast: TvWebcast;
-  /** true/false nach YouTube-Prüfung, null = ungeprüft. */
+  /** true/false nach Prüfung bei YouTube bzw. X, null = ungeprüft. */
   embeddable: boolean | null;
 }
 
@@ -347,6 +354,7 @@ export interface TvPayload {
   live: TvLiveBroadcast[];
   /** Starts, deren Übertragungsfenster gerade läuft (auch X und andere Anbieter). */
   onAir: TvLaunch[];
+  /** Nächster SpaceX-Start; nur wenn keiner bekannt ist, der nächste Start überhaupt. */
   next: TvLaunch | null;
   upcoming: TvLaunch[];
   replay: TvReplay | null;

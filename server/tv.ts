@@ -51,6 +51,23 @@ const YT_QUOTA_BACKOFF_MS = HOUR;
 /** Ältere YouTube-Ergebnisse gelten nicht mehr als Beleg für „live“. */
 const YT_LIVE_TRUST_MS = 10 * MIN;
 
+/** X-Player: Prüfphase ab 60 Minuten vor T-0 (SpaceX sendet oft früher als 30 Minuten vorher). */
+const X_CHECK_BEFORE_MS = HOUR;
+const X_RATE_LIMIT_PAUSE_MS = 15 * MIN;
+/** Ohne X-Status (Abfrage gestört) gilt die Übertragung in diesem Fenster als laufend. */
+const X_ASSUME_BEFORE_MS = 5 * MIN;
+const X_ASSUME_AFTER_MS = 30 * MIN;
+const X_STATUS_URL = 'https://api.x.com/1.1/broadcasts/show.json';
+/** Broadcast-ID direkt bei SpaceX suchen, wenn die Launch Library noch keine kennt. */
+const SPACEX_API_URL = 'https://content.spacex.com/api/spacex-website';
+const SPACEX_LOOKAHEAD_MS = 24 * HOUR;
+const SPACEX_INTERVAL_MS = 10 * MIN;
+
+/** SpaceX in der Launch Library (launch_service_provider.id). */
+const SPACEX_ID = 121;
+/** Sortierung: SpaceX zuerst, sonst Reihenfolge unverändert lassen. */
+const spacexFirst = (a: TvLaunch, b: TvLaunch) => Number(b.spacex) - Number(a.spacex);
+
 const VIDEO_ID = /^[\w-]{11}$/;
 export const isVideoId = (id: string) => VIDEO_ID.test(id);
 
@@ -69,6 +86,28 @@ export function youtubeId(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+const BROADCAST_ID = /^[A-Za-z0-9]{10,20}$/;
+
+/** Broadcast-ID aus x.com/i/broadcasts/<id>. */
+export function xBroadcastId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (!/^(www\.)?(x|twitter)\.com$/.test(u.hostname)) return null;
+    const id = /^\/i\/broadcasts\/([^/?#]+)/.exec(u.pathname)?.[1];
+    return id && BROADCAST_ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Gehört die SpaceX-Missionsseite („sl-15-21“, „ussf494“) zum Start? */
+export function matchesMission(launchName: string, link: string): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = norm(link.replace(/^sl-(?=\d)/, 'starlink-group-'));
+  // Keine Ziffer dahinter, sonst passt „flight-1“ auf „Flight 16“
+  return key.length >= 4 && new RegExp(`${key}(?!\\d)`).test(norm(launchName));
 }
 
 function webcastKind(url: string, videoId: string | null): TvWebcastKind {
@@ -100,6 +139,7 @@ function parseWebcast(input: unknown): TvWebcast | null {
     url,
     kind: webcastKind(url, videoId),
     videoId,
+    broadcastId: xBroadcastId(url),
     publisher: str(o.publisher, 80),
     title: str(o.title, 200),
     language: str(obj(o.language).code, 8),
@@ -145,6 +185,7 @@ export function parseLaunch(input: unknown, firstSeenNet: Map<string, number>): 
     mission: str(obj(o.mission).name, 120),
     rocket: str(obj(obj(o.rocket).configuration).name, 80),
     provider,
+    spacex: lsp.id === SPACEX_ID,
     location: str(obj(obj(o.pad).location).name, 120),
     net: new Date(netMs).toISOString(),
     precision,
@@ -165,12 +206,22 @@ interface YtStatus {
   title: string | null;
 }
 
+interface XStatus {
+  state: string;
+  startedAt: string | null;
+  endedAt: number | null;
+  replay: boolean;
+  title: string | null;
+}
+
 /**
  * Programm für Orbit TV. Alles serverseitig gecacht und für alle Tabs geteilt:
  *  - Launch Library: kommende Starts alle ~15 min, vergangene stündlich, gemeinsames
  *    Stundenbudget für alle Anfragen, Backoff bei 429 (Retry-After bzw. Angabe im Body).
  *  - YouTube (optional): alle bekannten Kandidaten gebündelt in einem videos.list-Aufruf,
  *    in der Prüfphase rund um einen Start jede Minute, sonst alle 15 min.
+ *  - X (SpaceX-Originalstream): Status der Broadcasts gebündelt im selben Takt, ohne Schlüssel.
+ *    Fehlt die Broadcast-ID in der Launch Library, wird sie bei SpaceX nachgesehen.
  */
 export class TvService {
   private upcoming: TvLaunch[] = [];
@@ -189,6 +240,14 @@ export class TvService {
   private ytLastAttempt = 0;
   private ytBackoffUntil = 0;
   private ytError: string | null = null;
+
+  private x = new Map<string, XStatus>();
+  private xCheckedAt: number | null = null;
+  private xLastAttempt = 0;
+  private xBackoffUntil = 0;
+  private nextSpacexAt = 0;
+  /** Bei SpaceX gefundene Broadcast-IDs je Start. */
+  private readonly spacexBroadcasts = new Map<string, string>();
 
   private inflight: Promise<void> | null = null;
   private readonly fetchImpl: typeof fetch;
@@ -213,6 +272,8 @@ export class TvService {
     const now = this.now();
     if (now >= this.nextUpcomingAt) await this.fetchLaunches('upcoming');
     if (this.now() >= this.nextPreviousAt) await this.fetchLaunches('previous');
+    await this.findSpacexBroadcast();
+    await this.checkX();
     if (this.youtubeDue(this.now())) await this.checkYoutube();
   }
 
@@ -236,7 +297,8 @@ export class TvService {
       return setNext(this.ll2Requests[0] + HOUR);
     }
 
-    const limit = kind === 'upcoming' ? 12 : 8;
+    // Alle Anbieter in einer Anfrage; groß genug, dass SpaceX-Starts sicher dabei sind
+    const limit = kind === 'upcoming' ? 20 : 12;
     const url = `${this.opts.ll2BaseUrl}/launches/${kind}/?mode=detailed&limit=${limit}`;
     this.opts.log?.info({ provider: 'launch-library', endpoint: kind }, 'Externer Abruf');
     try {
@@ -279,8 +341,112 @@ export class TvService {
 
   private allLaunches(): TvLaunch[] {
     const seen = new Set<string>();
-    return [...this.upcoming, ...this.previous].filter((l) => !seen.has(l.id) && seen.add(l.id));
+    return [...this.upcoming, ...this.previous].filter((l) => !seen.has(l.id) && seen.add(l.id)).map((l) => this.withBroadcasts(l));
   }
+
+  // ── X / SpaceX ──────────────────────────────────────────────────────
+
+  /**
+   * Ergänzt die bei SpaceX gefundene Übertragung und entfernt Broadcasts, die schon vor T-0 endeten
+   * (abgebrochener Startversuch). Bei SpaceX steht der Originalstream vorn.
+   */
+  private withBroadcasts(l: TvLaunch): TvLaunch {
+    const found = this.spacexBroadcasts.get(l.id);
+    const all: TvWebcast[] = [...l.webcasts];
+    if (found && !all.some((w) => w.broadcastId === found)) {
+      all.push({ url: `https://x.com/i/broadcasts/${found}`, kind: 'x', videoId: null, broadcastId: found, publisher: 'SpaceX', title: null, language: null, priority: 10 });
+    }
+    const webcasts = all.filter((w) => {
+      const ended = w.broadcastId ? this.x.get(w.broadcastId)?.endedAt : null;
+      return !ended || ended >= Date.parse(l.net);
+    });
+    if (l.spacex) webcasts.sort((a, b) => Number(!!b.broadcastId) - Number(!!a.broadcastId));
+    return { ...l, webcasts };
+  }
+
+  /** Starts, deren X-Übertragung gerade laufen könnte. */
+  private xCandidates(now: number): TvLaunch[] {
+    return this.allLaunches().filter((l) => {
+      const net = Date.parse(l.net);
+      return now >= net - X_CHECK_BEFORE_MS && now <= net + CHECK_AFTER_MS && l.webcasts.some((w) => w.broadcastId);
+    });
+  }
+
+  private xTrusted(now: number): boolean {
+    return this.xCheckedAt !== null && now - this.xCheckedAt <= YT_LIVE_TRUST_MS;
+  }
+
+  private async getJson(url: string, provider: string): Promise<unknown> {
+    this.opts.log?.info({ provider }, 'Externer Abruf');
+    const res = await this.fetchImpl(url, {
+      headers: { accept: 'application/json', 'user-agent': 'futurerunner-dashboard' },
+      signal: AbortSignal.timeout(this.opts.timeoutMs),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  private async findSpacexBroadcast(): Promise<void> {
+    const now = this.now();
+    if (now < this.nextSpacexAt) return;
+    const launch = this.allLaunches().find((l) => {
+      const diff = Date.parse(l.net) - now;
+      return l.spacex && diff <= SPACEX_LOOKAHEAD_MS && diff >= -CHECK_AFTER_MS && !l.webcasts.some((w) => w.broadcastId);
+    });
+    if (!launch) return;
+    this.nextSpacexAt = now + SPACEX_INTERVAL_MS;
+    try {
+      const tiles = await this.getJson(`${SPACEX_API_URL}/launches-page-tiles/upcoming`, 'spacex');
+      const link = (Array.isArray(tiles) ? tiles : [])
+        .map((t) => str(obj(t).link, 80))
+        .find((s) => s !== null && matchesMission(launch.name + ' ' + (launch.mission ?? ''), s));
+      if (!link) return;
+      const mission = obj(await this.getJson(`${SPACEX_API_URL}/missions/${encodeURIComponent(link)}`, 'spacex'));
+      const casts = (Array.isArray(mission.webcasts) ? mission.webcasts : []).map(obj).filter((w) => w.streamingVideoType === 'x-live-studio');
+      const id = str((casts.find((w) => w.isFeatured === true) ?? casts[0])?.videoId, 40);
+      if (!id || !BROADCAST_ID.test(id) || this.spacexBroadcasts.get(launch.id) === id) return;
+      this.spacexBroadcasts.set(launch.id, id);
+      this.xLastAttempt = 0; // Status sofort prüfen: Die ID kann noch von einem abgebrochenen Versuch stammen
+    } catch (err) {
+      this.opts.log?.warn({ provider: 'spacex', err: String(err) }, 'SpaceX-Abruf fehlgeschlagen');
+    }
+  }
+
+  private async checkX(): Promise<void> {
+    const now = this.now();
+    const interval = this.xCandidates(now).length > 0 ? this.opts.youtubeLiveIntervalMs : this.opts.youtubeIntervalMs;
+    if (now < this.xBackoffUntil || now - this.xLastAttempt < interval) return;
+    const next = this.allLaunches().filter((l) => l.spacex && Date.parse(l.net) > now && Date.parse(l.net) - now <= SPACEX_LOOKAHEAD_MS);
+    const ids = new Set<string>();
+    for (const l of [...this.xCandidates(now), ...next, ...this.replayCandidates()]) {
+      for (const w of l.webcasts) if (w.broadcastId) ids.add(w.broadcastId);
+    }
+    if (ids.size === 0) return;
+    this.xLastAttempt = now;
+    try {
+      const query = new URLSearchParams([...ids].slice(0, 20).map((id): [string, string] => ['ids', id]));
+      const found = obj(obj(await this.getJson(`${X_STATUS_URL}?${query}`, 'x')).broadcasts);
+      const ms = (v: unknown) => (Number(v) > 0 ? Number(v) : null);
+      for (const id of ids) {
+        const b = obj(found[id]);
+        const started = ms(b.start_ms);
+        const state = str(b.state, 24) ?? 'UNKNOWN';
+        this.x.set(id, {
+          state,
+          startedAt: started ? new Date(started).toISOString() : null,
+          endedAt: state === 'ENDED' ? ms(b.end_ms) : null,
+          replay: b.available_for_replay === true,
+          title: str(b.status, 200),
+        });
+      }
+      this.xCheckedAt = this.now();
+    } catch (err) {
+      this.xBackoffUntil = this.now() + (String(err).includes('HTTP 4') ? X_RATE_LIMIT_PAUSE_MS : YT_RETRY_AFTER_ERROR_MS);
+      this.opts.log?.warn({ provider: 'x', err: String(err) }, 'X-Statusabfrage fehlgeschlagen');
+    }
+  }
+
+  // ── YouTube ─────────────────────────────────────────────────────────
 
   private inWindow(l: TvLaunch, now: number): boolean {
     const net = Date.parse(l.net);
@@ -322,7 +488,7 @@ export class TvService {
   }
 
   private replayCandidates(): TvLaunch[] {
-    return [...this.previous].sort((a, b) => Date.parse(b.net) - Date.parse(a.net)).slice(0, 4);
+    return this.previous.map((l) => this.withBroadcasts(l)).sort((a, b) => spacexFirst(a, b) || Date.parse(b.net) - Date.parse(a.net)).slice(0, 4);
   }
 
   private async checkYoutube(): Promise<void> {
@@ -406,14 +572,38 @@ export class TvService {
 
   private liveBroadcasts(now: number): TvLiveBroadcast[] {
     const out: TvLiveBroadcast[] = [];
-    const candidates = this.launchCandidates(now).sort((a, b) => Date.parse(a.net) - Date.parse(b.net));
+    const assumed: TvLiveBroadcast[] = [];
+    for (const l of this.xCandidates(now).sort(spacexFirst)) {
+      for (const w of l.webcasts) {
+        const s = w.broadcastId ? this.x.get(w.broadcastId) : undefined;
+        if (!w.broadcastId) continue;
+        const net = Date.parse(l.net);
+        const running = this.xTrusted(now) && s?.state === 'RUNNING';
+        const guess = !this.xTrusted(now) && s?.state !== 'ENDED' && now >= net - X_ASSUME_BEFORE_MS && now <= net + X_ASSUME_AFTER_MS;
+        if (!running && !guess) continue;
+        (running ? out : assumed).push({
+          player: 'x',
+          videoId: w.broadcastId,
+          launchId: l.id,
+          launchName: l.mission ?? l.name,
+          spacex: l.spacex,
+          title: s?.title ?? w.title,
+          publisher: l.spacex ? 'SpaceX' : w.publisher,
+          startedAt: s?.startedAt ?? l.net,
+          url: w.url,
+        });
+      }
+    }
+    const candidates = this.launchCandidates(now).sort((a, b) => spacexFirst(a, b) || Date.parse(a.net) - Date.parse(b.net));
     for (const l of candidates) {
       for (const w of l.webcasts) {
         if (!w.videoId || !this.isLive(w.videoId, now) || out.some((o) => o.videoId === w.videoId)) continue;
         out.push({
+          player: 'youtube',
           videoId: w.videoId,
           launchId: l.id,
           launchName: l.mission ?? l.name,
+          spacex: l.spacex,
           title: this.yt.get(w.videoId)?.title ?? w.title,
           publisher: w.publisher,
           startedAt: this.yt.get(w.videoId)!.actualStart!,
@@ -421,44 +611,52 @@ export class TvService {
         });
       }
     }
-    return out;
+    // SpaceX zuerst; je Start das Original vor YouTube, unbestätigte X-Übertragungen zuletzt
+    return [...out, ...assumed].sort((a, b) => Number(b.spacex) - Number(a.spacex));
   }
 
   private replay(now: number): TvReplay | null {
     const done = this.previous
+      .map((l) => this.withBroadcasts(l))
       .filter((l) => Date.parse(l.net) <= now)
-      .sort((a, b) => Date.parse(b.net) - Date.parse(a.net));
+      .sort((a, b) => spacexFirst(a, b) || Date.parse(b.net) - Date.parse(a.net));
     const checked = this.ytCheckedAt !== null;
     for (const l of done) {
       for (const w of l.webcasts) {
+        if (w.broadcastId) {
+          const x = this.x.get(w.broadcastId);
+          if (x?.state === 'ENDED' && x.replay) return { launch: l, webcast: w, embeddable: true };
+        }
         if (!w.videoId) continue;
         const s = this.yt.get(w.videoId);
         if (checked && s && (!s.found || !s.embeddable)) continue;
         return { launch: l, webcast: w, embeddable: checked && s ? true : null };
       }
     }
-    // Kein abspielbares YouTube-Video: jüngster Start mit irgendeinem Webcast (z. B. X) als Link
+    // Kein abspielbares YouTube-Video: jüngster Start (SpaceX zuerst) mit irgendeinem Webcast (z. B. X) als Link
     const linkOnly = done.find((l) => l.webcasts.length > 0);
     return linkOnly ? { launch: linkOnly, webcast: linkOnly.webcasts[0], embeddable: false } : null;
   }
 
   private payload(now: number): TvPayload {
     const upcoming = this.upcoming
+      .map((l) => this.withBroadcasts(l))
       .filter((l) => Date.parse(l.net) > now - CHECK_AFTER_MS && ![3, 4, 7].includes(l.status.id))
       .sort((a, b) => Date.parse(a.net) - Date.parse(b.net));
-    const next = upcoming.find((l) => Date.parse(l.net) > now) ?? null;
+    const future = upcoming.filter((l) => Date.parse(l.net) > now);
+    const next = future.find((l) => l.spacex) ?? future[0] ?? null;
     const stale = this.ll2Failure !== null && (this.launchesAt === null || this.ll2Failure.at >= this.launchesAt);
     return {
       channels: [this.channel('sen'), this.channel('nasa')],
       live: this.liveBroadcasts(now),
-      onAir: this.allLaunches().filter((l) => l.webcasts.length > 0 && this.inWindow(l, now)),
+      onAir: this.allLaunches().filter((l) => l.webcasts.length > 0 && this.inWindow(l, now)).sort(spacexFirst),
       next,
       upcoming: upcoming.slice(0, 5),
       replay: this.replay(now),
       youtube: {
         enabled: !!this.opts.youtubeApiKey,
         checkedAt: this.ytCheckedAt !== null ? new Date(this.ytCheckedAt).toISOString() : null,
-        checkPhase: !!this.opts.youtubeApiKey && this.checkPhase(now),
+        checkPhase: (!!this.opts.youtubeApiKey && this.checkPhase(now)) || this.xCandidates(now).length > 0,
         error: this.ytError,
       },
       launches: {
