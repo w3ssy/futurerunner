@@ -4,6 +4,7 @@ import { count, formatTime } from '../format';
 import { FollowersIcon, HeartIcon, InstagramIcon, TikTokIcon } from './Icons';
 import { Firework, FIREWORK_MS } from './Firework';
 import { SplitFlap } from './SplitFlap';
+import type { OpenHistory } from './MetricHistory';
 
 const PLATFORM: Record<SocialPlatform, string> = {
   instagram: 'Instagram',
@@ -36,10 +37,11 @@ const STATUS: Record<SocialConnectionStatus, { symbol: string; text: string }> =
 interface Props {
   data: SocialPayload | null;
   error: string | null;
+  onHistory: OpenHistory;
 }
 
 /** Social-Zahlen als schmale Statuszeile am unteren Rand. */
-export function SignalStrip({ data, error }: Props) {
+export function SignalStrip({ data, error, onHistory }: Props) {
   const items = data?.items ?? placeholders();
   // Ohne Zahlen und mit gleichem Status reicht eine gemeinsame Angabe – wie im Entwurf.
   const uniform = items.every((m) => m.followers === null && m.status === items[0].status);
@@ -74,7 +76,7 @@ export function SignalStrip({ data, error }: Props) {
       ) : (
         <ul className="signal-list">
           {items.map((m) => (
-            <Signal key={m.platform} metric={m} dayDelta={data?.dayDelta} />
+            <Signal key={m.platform} metric={m} dayDelta={data?.dayDelta} onHistory={onHistory} />
           ))}
         </ul>
       )}
@@ -95,7 +97,9 @@ function StatusText({ status, time }: { status: SocialConnectionStatus; time?: s
   );
 }
 
-function Signal({ metric, dayDelta }: { metric: SocialMetric; dayDelta?: Record<string, number> }) {
+function Signal({ metric, dayDelta, onHistory }: { metric: SocialMetric; dayDelta?: Record<string, number>; onHistory: OpenHistory }) {
+  const history = (kind: 'followers' | 'likes', unit: string) => () =>
+    onHistory({ id: `social:${metric.platform}:${kind}`, label: `${PLATFORM[metric.platform]} · ${unit}` });
   return (
     <li className="signal" data-status={metric.status} title={[metric.account, metric.message].filter(Boolean).join(' · ') || undefined}>
       <Badge platform={metric.platform} />
@@ -114,10 +118,18 @@ function Signal({ metric, dayDelta }: { metric: SocialMetric; dayDelta?: Record<
           unit="Follower"
           Icon={FollowersIcon}
           Logo={LOGO[metric.platform]}
+          onOpen={history('followers', 'Follower')}
         />
       ) : null}
       {metric.likes !== null ? (
-        <Figure value={metric.likes} gain={dayDelta?.[`${metric.platform}:likes`] ?? 0} unit="Likes" Icon={HeartIcon} Logo={LOGO[metric.platform]} />
+        <Figure
+          value={metric.likes}
+          gain={dayDelta?.[`${metric.platform}:likes`] ?? 0}
+          unit="Likes"
+          Icon={HeartIcon}
+          Logo={LOGO[metric.platform]}
+          onOpen={history('likes', 'Likes')}
+        />
       ) : null}
       {/* Nur Abweichungen anzeigen – wenn alles stimmt, sprechen die Zahlen für sich */}
       {metric.status !== 'connected' ? <StatusText status={metric.status} time={metric.timestamp} /> : null}
@@ -132,7 +144,7 @@ const FIREWORK_DELAY_MS = 700;
  * Kennzahl: Icon statt Wort (Wort für Screenreader und als Tooltip), Zahl als Fallblatt.
  * Steigt die Zahl, während das Dashboard offen ist: Feuerwerk über der Zahl (im Finale
  * Plattform-Logo und Zuwachs dieses Anstiegs) und „+X“ bzw. „−X“ dahinter (Änderung seit
- * Tagesbeginn, vom Server dauerhaft festgehalten).
+ * Tagesbeginn, vom Server dauerhaft festgehalten). Ein Klick öffnet den Verlauf.
  */
 function Figure({
   value,
@@ -140,12 +152,14 @@ function Figure({
   unit,
   Icon,
   Logo,
+  onOpen,
 }: {
   value: number;
   gain: number;
   unit: string;
   Icon: typeof FollowersIcon;
   Logo: typeof InstagramIcon;
+  onOpen: () => void;
 }) {
   const last = useRef(value);
   const [bursts, setBursts] = useState<{ key: number; delta: number }[]>([]);
@@ -166,7 +180,13 @@ function Figure({
   }, [value]);
 
   return (
-    <span className="signal-figure" title={`${count(value)} ${unit}${gain !== 0 ? ` · ${gain > 0 ? '+' : '−'}${count(Math.abs(gain))} heute` : ''}`}>
+    <button
+      type="button"
+      className="signal-figure metric-btn"
+      onClick={onOpen}
+      aria-haspopup="dialog"
+      title={`${count(value)} ${unit}${gain !== 0 ? ` · ${gain > 0 ? '+' : '−'}${count(Math.abs(gain))} heute` : ''} · Verlauf anzeigen`}
+    >
       <Icon className="signal-figure-icon" />
       <span className="sr-only">{unit}: </span>
       <span className="signal-number">
@@ -182,7 +202,8 @@ function Figure({
           <span className="sr-only"> heute</span>
         </span>
       ) : null}
-    </span>
+      <span className="sr-only"> – Verlauf anzeigen</span>
+    </button>
   );
 }
 

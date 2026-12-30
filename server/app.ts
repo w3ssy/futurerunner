@@ -16,7 +16,7 @@ import { ControlCenterService, ControlCenterUnavailableError } from './controlCe
 import { FlightsService, FlightsUnavailableError } from './flights.js';
 import { createSocialService, type SocialService } from './social.js';
 import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
-import type { ApiError, SessionInfo } from '../shared/types.js';
+import type { ApiError, SessionInfo, StatsPayload } from '../shared/types.js';
 
 export const SESSION_COOKIE = 'fr_session';
 /** Gleiche Untergrenze wie scripts/hash-password.mjs. */
@@ -416,7 +416,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       if (req.query.format === 'csv') {
         return reply.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="kennzahlen.csv"').send(`﻿${stats.csv(days)}`);
       }
-      return { days, metrics: stats.series(days) };
+      return { days, metrics: stats.series(days) } satisfies StatsPayload;
     });
   });
 

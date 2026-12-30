@@ -67,9 +67,19 @@ function Colon() {
   );
 }
 
-/** Große Uhr als Live-Text mit kompakten Ziffern (Grafikpaket). */
-export function LiveClock({ hhmm, iso }: { hhmm: string; iso: string }) {
+/** Große Uhr als Live-Text mit kompakten Ziffern (Grafikpaket). `final`: die letzten zehn Sekunden des Jahres statt der Uhrzeit. */
+export function LiveClock({ hhmm, iso, final = null }: { hhmm: string; iso: string; final?: number | null }) {
   const [hh, mm] = hhmm.split(':');
+  if (final !== null) {
+    return (
+      <p className="clock">
+        <span key={final} className="clock-text clock-final" aria-hidden="true">
+          {final}
+        </span>
+        <span className="sr-only">{hhmm} Uhr</span>
+      </p>
+    );
+  }
   return (
     <p className="clock">
       <time className="clock-text" dateTime={iso}>

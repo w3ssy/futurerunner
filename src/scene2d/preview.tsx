@@ -22,6 +22,7 @@ import '../styles/tokens.css';
 import '../styles/base.css';
 import '../styles/scene.css';
 import '../styles/layout.css';
+import '../styles/history.css';
 
 /** Testwerte für die Signalleiste (Stand beim Bau, keine Live-Abfrage). */
 function demoSocial(ig: number, ttFollowers: number, ttLikes: number): SocialPayload {
@@ -365,7 +366,7 @@ function Preview() {
         onPointerDown={(e) => e.stopPropagation()}
         style={{ position: 'fixed', left: 12, right: 12, bottom: 12, zIndex: 10 }}
       >
-        <SignalStrip data={demoSocial(social.ig, social.ttFollowers, social.ttLikes)} error={null} />
+        <SignalStrip data={demoSocial(social.ig, social.ttFollowers, social.ttLikes)} error={null} onHistory={() => {}} />
       </footer>
     </div>
   );

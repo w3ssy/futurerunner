@@ -2,12 +2,14 @@ import type { ControlCenterPayload, ControlCenterStorage } from '../../shared/ty
 import { count, formatTime, relativeAge } from '../format';
 import { WarningIcon } from './Icons';
 import { SplitFlap } from './SplitFlap';
+import type { OpenHistory } from './MetricHistory';
 
 interface Props {
   data: ControlCenterPayload | null;
   error: string | null;
   loading: boolean;
   now: number;
+  onHistory: OpenHistory;
 }
 
 /** Ab wann ein Speicher als knapp (orange) bzw. kritisch (rot) gilt, in Prozent belegt. */
@@ -28,7 +30,8 @@ function level(pct: number | null): 'ok' | 'warn' | 'crit' | 'unknown' {
 }
 
 /** Kennzahlen aus dem FW+ Control Center: Tasks, Tickets und Speicherauslastung. */
-export function ControlCenter({ data, error, loading, now }: Props) {
+export function ControlCenter({ data, error, loading, now, onHistory }: Props) {
+  const history = (id: string, label: string) => () => onHistory({ id, label });
   return (
     <section className="panel cc" aria-labelledby="cc-title">
       <header className="panel-head">
@@ -62,12 +65,12 @@ export function ControlCenter({ data, error, loading, now }: Props) {
           <dl className="cc-kpis">
             <div className="cc-kpi">
               <dt>Tasks</dt>
-              <KpiValue value={data.work.open} delta={data.dayDelta?.open ?? 0} />
+              <KpiValue value={data.work.open} delta={data.dayDelta?.open ?? 0} label="Offene Tasks" onOpen={history('cc:open', 'Offene Tasks')} />
               <dd className="cc-sub">+{data.work.new7d} neu</dd>
             </div>
             <div className="cc-kpi" data-alert={data.work.ticketsOpen > 0 || undefined}>
               <dt>Tickets</dt>
-              <KpiValue value={data.work.ticketsOpen} delta={data.dayDelta?.tickets ?? 0} />
+              <KpiValue value={data.work.ticketsOpen} delta={data.dayDelta?.tickets ?? 0} label="Offene Tickets" onOpen={history('cc:tickets', 'Offene Tickets')} />
               <dd className="cc-sub">
                 {data.work.ticketsBySource.length
                   ? data.work.ticketsBySource.map((t) => `${shortSource(t.source)} ${t.count}`).join(' · ')
@@ -76,7 +79,7 @@ export function ControlCenter({ data, error, loading, now }: Props) {
             </div>
             <div className="cc-kpi">
               <dt>Erledigt</dt>
-              <KpiValue value={data.work.done7d} delta={data.dayDelta?.done7d ?? 0} />
+              <KpiValue value={data.work.done7d} delta={data.dayDelta?.done7d ?? 0} label="Erledigte Tasks" onOpen={history('cc:done7d', 'Erledigt in 7 Tagen')} />
               <dd className="cc-sub">7 Tage</dd>
             </div>
           </dl>
@@ -100,19 +103,22 @@ export function ControlCenter({ data, error, loading, now }: Props) {
 /**
  * Kennzahl als Fallblatt (läuft beim Laden durch, rollt bei Änderungen zum neuen Wert).
  * Daneben die Änderung seit Tagesbeginn (vom Server dauerhaft festgehalten, übersteht Neuladen):
- * „+X“ oder „−X“, ohne Feuerwerk.
+ * „+X“ oder „−X“, ohne Feuerwerk. Ein Klick öffnet den Verlauf.
  */
-function KpiValue({ value, delta }: { value: number; delta: number }) {
+function KpiValue({ value, delta, label, onOpen }: { value: number; delta: number; label: string; onOpen: () => void }) {
   return (
     <dd className="cc-value">
-      <SplitFlap value={count(value)} />
-      {delta !== 0 ? (
-        <span className="cc-delta" data-dir={delta > 0 ? 'up' : 'down'} key={delta} title="Änderung heute">
-          {delta > 0 ? '+' : '−'}
-          {count(Math.abs(delta))}
-          <span className="sr-only"> heute</span>
-        </span>
-      ) : null}
+      <button type="button" className="metric-btn" onClick={onOpen} aria-haspopup="dialog" title={`${label}: Verlauf anzeigen`}>
+        <SplitFlap value={count(value)} />
+        {delta !== 0 ? (
+          <span className="cc-delta" data-dir={delta > 0 ? 'up' : 'down'} key={delta} title="Änderung heute">
+            {delta > 0 ? '+' : '−'}
+            {count(Math.abs(delta))}
+            <span className="sr-only"> heute</span>
+          </span>
+        ) : null}
+        <span className="sr-only"> – Verlauf anzeigen</span>
+      </button>
     </dd>
   );
 }

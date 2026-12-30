@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { dayKey, StatsStore } from './stats.js';
+import { dayKey, dayStart, StatsStore } from './stats.js';
 
 const D1 = Date.parse('2026-12-01T10:00:00+01:00');
 const DAY = 24 * 3600_000;
@@ -37,6 +37,8 @@ test('Neuer Tag beginnt mit dem zuletzt bekannten Wert, Vortag bleibt erhalten',
   const a = s.make();
   a.record('social:tiktok:likes', 100);
   a.record('social:tiktok:likes', 107);
+  s.clock.t = Date.parse('2026-12-01T23:50:00+01:00');
+  a.record('social:tiktok:likes', 107); // unverändert, aber kurz vor Mitternacht gemessen
   s.clock.t = D1 + DAY;
   assert.equal(a.delta('social:tiktok:likes'), 0, 'neuer Tag ohne Aufzeichnung: 0');
   assert.equal(a.record('social:tiktok:likes', 105), -2, 'negativ möglich');
@@ -45,6 +47,70 @@ test('Neuer Tag beginnt mit dem zuletzt bekannten Wert, Vortag bleibt erhalten',
     ['2026-12-01', 100, 107, 100, 107, 7],
     ['2026-12-02', 107, 105, 105, 107, -2],
   ]);
+  s.done();
+});
+
+test('Nach einer Pause zählt nicht der Zuwachs mehrerer Tage als „heute“', () => {
+  const s = setup();
+  s.make().record('social:tiktok:likes', 2040);
+  s.clock.t = D1 + 6 * DAY;
+  const a = s.make();
+  assert.equal(a.record('social:tiktok:likes', 2235), 0, 'erste Messung nach der Pause ist der Tagesanfang');
+  s.clock.t += 3600_000;
+  assert.equal(a.record('social:tiktok:likes', 2240), 5);
+  assert.deepEqual(a.series(1)['social:tiktok:likes'].days[0], { date: '2026-12-07', start: 2235, end: 2240, min: 2235, max: 2240, delta: 5 });
+  s.done();
+});
+
+test('Server über Mitternacht aus: die nähere Messung ist der Tagesanfang', () => {
+  for (const [last, first, delta] of [
+    ['2026-12-01T23:50:00+01:00', '2026-12-02T00:05:00+01:00', 3], // normaler Betrieb
+    ['2026-12-01T20:00:00+01:00', '2026-12-02T09:00:00+01:00', 3], // abends aus, morgens an
+    ['2026-12-01T10:00:00+01:00', '2026-12-02T00:10:00+01:00', 0], // erst kurz nach Mitternacht an
+  ] as const) {
+    const s = setup();
+    s.clock.t = Date.parse(last);
+    s.make().record('cc:open', 10);
+    s.clock.t = Date.parse(first);
+    assert.equal(s.make().record('cc:open', 13), delta, `${last} → ${first}`);
+    s.done();
+  }
+});
+
+test('Tagesbeginn in Berlin, auch bei Zeitumstellung', () => {
+  for (const [at, start] of [
+    ['2026-12-31T00:10:00+01:00', '2026-12-31T00:00:00+01:00'],
+    ['2026-07-01T23:59:00+02:00', '2026-07-01T00:00:00+02:00'],
+    ['2026-03-29T12:00:00+02:00', '2026-03-29T00:00:00+01:00'],
+    ['2026-10-25T12:00:00+01:00', '2026-10-25T00:00:00+02:00'],
+  ]) assert.equal(dayStart(Date.parse(at)), Date.parse(start), at);
+});
+
+test('Gescheitertes Speichern wird beim nächsten Wert nachgeholt', () => {
+  const s = setup();
+  const a = s.make();
+  mkdirSync(join(s.dir, 'state.json')); // Umbenennen schlägt fehl
+  a.record('cc:open', 10);
+  rmdirSync(join(s.dir, 'state.json'));
+  a.record('cc:open', 10); // unverändert
+  assert.equal(JSON.parse(readFileSync(join(s.dir, 'state.json'), 'utf8')).metrics['cc:open'].value, 10);
+  s.done();
+});
+
+test('Höchst- und Tiefststand gelten über den gewählten Zeitraum hinaus', () => {
+  const s = setup();
+  const a = s.make();
+  a.record('cc:open', 40);
+  a.record('cc:open', 55);
+  s.clock.t = D1 + DAY;
+  a.record('cc:open', 30);
+  s.clock.t = D1 + 5 * DAY;
+  a.record('cc:open', 31);
+  const m = a.series(1)['cc:open'];
+  assert.deepEqual(m.days.map((d) => d.date), ['2026-12-06']);
+  assert.equal(m.since, '2026-12-01');
+  assert.deepEqual(m.high, { value: 55, date: '2026-12-01' }, 'erster Tag mit dem Höchststand');
+  assert.deepEqual(m.low, { value: 30, date: '2026-12-02' });
   s.done();
 });
 

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
-import { formatTime } from '../format';
+import { berlinToday, formatTime } from '../format';
 import { sceneWeather, timeOfDay } from '../scene';
 import { CityBackdrop } from './CityBackdrop';
 import { WeatherReadout, lightningLevel, rainLevel, snowState } from './WeatherScene';
@@ -13,6 +13,7 @@ import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
 import { KeyIcon, PowerIcon, SunMoonIcon } from './Icons';
 import { PasswordDialog } from './PasswordDialog';
+import { MetricHistory, type MetricRef } from './MetricHistory';
 import markImg from '../assets/design/futurerunner-mark.svg';
 
 interface Props {
@@ -50,6 +51,8 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const control = usePolling(api.controlCenter, CONTROL_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [history, setHistory] = useState<MetricRef | null>(null);
+  const closeHistory = useCallback(() => setHistory(null), []);
   const mainRef = useRef<HTMLElement>(null);
 
   const snow = snowState(weather.data);
@@ -59,6 +62,20 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const sceneKind = sceneWeather(weather.data, snow === 'now');
   const lightning = lightningLevel(weather.data, sceneTime);
   const flow = rhine.data?.dischargeM3s ? rhine.data.dischargeM3s / RHINE_MEAN_Q : 1;
+
+  // Tageswechsel: „+X heute“ sofort neu holen, sonst bliebe die Zahl von gestern bis zum nächsten Abruf stehen
+  const day = berlinToday(now);
+  const shownDay = useRef(day);
+  const refreshDaily = useRef<() => void>(() => {});
+  refreshDaily.current = () => {
+    social.refresh();
+    control.refresh();
+  };
+  useEffect(() => {
+    if (shownDay.current === day) return;
+    shownDay.current = day;
+    refreshDaily.current();
+  }, [day]);
 
   // Sitzungsablauf auch ohne weiteren Request bemerken
   useEffect(() => {
@@ -147,7 +164,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
               <KoelnTicker data={ticker.data} error={ticker.error} now={now} />
               <ForecastTape data={weather.data} />
             </div>
-            <ControlCenter data={control.data} error={control.error} loading={control.loading} now={now} />
+            <ControlCenter data={control.data} error={control.error} loading={control.loading} now={now} onHistory={setHistory} />
           </div>
         </div>
 
@@ -158,10 +175,11 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       </main>
 
       <footer className="bar bar--bottom">
-        <SignalStrip data={social.data} error={social.error} />
+        <SignalStrip data={social.data} error={social.error} onHistory={setHistory} />
       </footer>
 
       <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+      {history ? <MetricHistory metric={history} today={day} onClose={closeHistory} onExpired={onExpired} /> : null}
     </div>
   );
 }

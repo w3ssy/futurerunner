@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ControlCenterPayload, SocialPayload } from '../shared/types.js';
+import type { ControlCenterPayload, SocialPayload, StatsMetric } from '../shared/types.js';
 
 /**
  * Dauerhafte Statistik der Kennzahlen (Control Center und Social).
@@ -9,12 +9,15 @@ import type { ControlCenterPayload, SocialPayload } from '../shared/types.js';
  *  - events.jsonl: jede Änderung eines Werts als eine Zeile {"t":ISO,"id":…,"v":…} (nur
  *    anhängen, nie überschreiben) – daraus lässt sich später jede Auswertung ableiten.
  *  - state.json: aktueller Wert und je Kalendertag (Europe/Berlin) Tagesanfang, Tagesende,
- *    Minimum und Maximum. Der Tagesanfang ist der zuletzt bekannte Wert des Vortags; so ist
- *    „+X / −X heute“ auch nach einem Neuladen oder Neustart noch da.
+ *    Minimum und Maximum. „+X / −X heute“ ist auch nach einem Neuladen oder Neustart noch da.
+ *
+ * Tagesanfang ist der letzte Wert vor Mitternacht. Lief der Server um Mitternacht nicht, zählt
+ * die Messung, die näher an Mitternacht liegt – sonst stünde nach einer Pause der Zuwachs
+ * mehrerer Tage als „heute“ da.
  */
 
 export interface StatsDay {
-  /** Wert zu Tagesbeginn (zuletzt bekannter Wert davor, am ersten Tag der erste Wert) */
+  /** Wert zu Tagesbeginn (letzter Wert vor Mitternacht, nach einer Aufzeichnungspause der erste des Tages) */
   start: number;
   /** zuletzt gesehener Wert des Tages */
   end: number;
@@ -26,6 +29,8 @@ interface MetricState {
   value: number;
   /** Zeitpunkt der letzten Änderung (ISO) */
   changedAt: string;
+  /** Zeitpunkt der letzten Messung, auch ohne Änderung (ISO, auf SEEN_STEP_MS genau); fehlt in älteren Dateien */
+  seenAt?: string;
   /** Kalendertag der letzten Aufzeichnung */
   date: string;
   days: Record<string, StatsDay>;
@@ -37,11 +42,23 @@ interface StateFile {
 }
 
 const KEEP_DAYS = 1100;
+/** Messungen ohne Änderung nur so oft festhalten, damit nicht jeder Abruf die Datei schreibt. */
+const SEEN_STEP_MS = 5 * 60_000;
+/** So nah vor Mitternacht gilt der letzte Wert immer als Tagesanfang (deutlich mehr als ein Abrufintervall). */
+const NEAR_MIDNIGHT_MS = 60 * 60_000;
 const berlinDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 /** Kalendertag (YYYY-MM-DD) in Europe/Berlin. */
 export function dayKey(ms: number): string {
   return berlinDay.format(new Date(ms));
+}
+
+/** Beginn des Kalendertags von `ms` in Europe/Berlin (auch an Tagen mit Zeitumstellung). */
+export function dayStart(ms: number): number {
+  const date = dayKey(ms);
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  // Berlin ist UTC+1 oder UTC+2: Mitternacht ist der frühere Zeitpunkt, der schon zum Tag gehört
+  return dayKey(utc - 2 * 3_600_000) === date ? utc - 2 * 3_600_000 : utc - 3_600_000;
 }
 
 /** Control-Center-Kennzahlen aufzeichnen; liefert die Tagesänderung je Kennzahl. Veraltete Daten werden nicht gezählt. */
@@ -70,6 +87,8 @@ export class StatsStore {
   private readonly stateFile: string;
   private readonly eventsFile: string;
   private writable = true;
+  /** letzter Schreibversuch gescheitert (unter Windows z. B. kurz gesperrte Datei): beim nächsten Wert nachholen */
+  private unsaved = false;
 
   constructor(
     dir: string,
@@ -101,15 +120,17 @@ export class StatsStore {
     let dirty = false;
 
     if (!m) {
-      m = { value, changedAt: new Date(t).toISOString(), date, days: { [date]: { start: value, end: value, min: value, max: value } } };
+      m = { value, changedAt: new Date(t).toISOString(), seenAt: new Date(t).toISOString(), date, days: { [date]: { start: value, end: value, min: value, max: value } } };
       this.state.metrics[id] = m;
       this.appendEvent(t, id, value);
       dirty = true;
     } else {
       if (m.date !== date || !m.days[date]) {
-        // neuer Tag: der letzte bekannte Wert ist der Tagesanfang
+        const midnight = dayStart(t);
+        const before = midnight - Date.parse(m.seenAt ?? m.changedAt);
+        const start = before <= NEAR_MIDNIGHT_MS || before <= t - midnight ? m.value : value;
         m.date = date;
-        m.days[date] = { start: m.value, end: m.value, min: m.value, max: m.value };
+        m.days[date] = { start, end: value, min: Math.min(start, value), max: Math.max(start, value) };
         this.prune(m);
         dirty = true;
       }
@@ -123,8 +144,12 @@ export class StatsStore {
         this.appendEvent(t, id, value);
         dirty = true;
       }
+      if (dirty || t - Date.parse(m.seenAt ?? m.changedAt) >= SEEN_STEP_MS) {
+        m.seenAt = new Date(t).toISOString();
+        dirty = true;
+      }
     }
-    if (dirty) this.persist();
+    if (dirty || this.unsaved) this.persist();
     return value - m.days[m.date].start;
   }
 
@@ -136,12 +161,21 @@ export class StatsStore {
     return d ? m.value - d.start : 0;
   }
 
-  /** Verlauf je Kennzahl für die Auswertung, neueste Tage zuletzt. */
-  series(days: number): Record<string, { current: number; days: (StatsDay & { date: string; delta: number })[] }> {
-    const out: Record<string, { current: number; days: (StatsDay & { date: string; delta: number })[] }> = {};
+  /** Verlauf je Kennzahl für die Auswertung, neueste Tage zuletzt. Höchst- und Tiefststand gelten für die ganze Aufzeichnung. */
+  series(days: number): Record<string, StatsMetric> {
+    const out: Record<string, StatsMetric> = {};
     for (const [id, m] of Object.entries(this.state.metrics)) {
-      const dates = Object.keys(m.days).sort().slice(-days);
-      out[id] = { current: m.value, days: dates.map((date) => ({ date, ...m.days[date], delta: m.days[date].end - m.days[date].start })) };
+      const all = Object.keys(m.days).sort();
+      if (!all.length) continue;
+      const high = { value: m.days[all[0]].max, date: all[0] };
+      const low = { value: m.days[all[0]].min, date: all[0] };
+      for (const date of all) {
+        const d = m.days[date];
+        if (d.max > high.value) Object.assign(high, { value: d.max, date });
+        if (d.min < low.value) Object.assign(low, { value: d.min, date });
+      }
+      const dates = all.slice(-days);
+      out[id] = { current: m.value, since: all[0], high, low, days: dates.map((date) => ({ date, ...m.days[date], delta: m.days[date].end - m.days[date].start })) };
     }
     return out;
   }
@@ -175,7 +209,9 @@ export class StatsStore {
       const tmp = `${this.stateFile}.tmp`;
       writeFileSync(tmp, JSON.stringify(this.state));
       renameSync(tmp, this.stateFile);
+      this.unsaved = false;
     } catch (err) {
+      this.unsaved = true;
       this.onWarn(`Statistik: state.json nicht beschreibbar (${String(err)})`);
     }
   }

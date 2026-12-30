@@ -4,6 +4,8 @@ import type { SnowState } from './CityScene';
 import type { LightningLevel } from './lightning';
 import type { SceneTime } from '../scene';
 import { LiveClock, SecondsRuler } from './SegmentClock';
+import { NewYearCountdown } from './NewYearCountdown';
+import { newYearState } from '../newYear';
 import { RhineCapsule } from './RhineCapsule';
 import { RefreshIcon, SnowflakeIcon, WarningIcon, WeatherIcon } from './Icons';
 
@@ -65,6 +67,7 @@ export function lightningLevel(data: WeatherPayload | null, time: SceneTime): Li
  */
 export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhine }: Props) {
   const { hhmm, ss } = clockParts(now);
+  const newYear = newYearState(now);
 
   return (
     <section className="readout" aria-labelledby="scene-title">
@@ -83,7 +86,7 @@ export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhi
 
       <div className="side-block side-time">
         <div className="clock-row">
-          <LiveClock hhmm={hhmm} iso={new Date(now).toISOString()} />
+          <LiveClock hhmm={hhmm} iso={new Date(now).toISOString()} final={newYear?.kind === 'countdown' && newYear.seconds <= 10 ? newYear.seconds : null} />
           <p className="clock-live" aria-hidden="true">
             <span className="clock-live-dot" />
             Live
@@ -91,6 +94,7 @@ export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhi
           </p>
         </div>
         <SecondsRuler seconds={Number(ss)} />
+        {newYear ? <NewYearCountdown state={newYear} /> : null}
       </div>
 
       {data ? (

@@ -120,6 +120,39 @@ export interface SocialPayload {
   dayDelta?: Record<string, number>;
 }
 
+// ── Verlauf der Kennzahlen (/api/stats) ─────────────────────────────────
+
+/** Ein aufgezeichneter Kalendertag (Europe/Berlin). Tage ohne Aufzeichnung fehlen. */
+export interface StatsDayPoint {
+  date: string;
+  /** Letzter Wert vor Mitternacht; nach einer Aufzeichnungspause der erste Wert des Tages. */
+  start: number;
+  end: number;
+  min: number;
+  max: number;
+  delta: number;
+}
+
+/** Höchst- bzw. Tiefststand über die gesamte Aufzeichnung, mit dem ersten Tag, an dem er erreicht wurde. */
+export interface StatsRecord {
+  value: number;
+  date: string;
+}
+
+export interface StatsMetric {
+  current: number;
+  /** Beginn der Aufzeichnung (YYYY-MM-DD). */
+  since: string;
+  high: StatsRecord;
+  low: StatsRecord;
+  days: StatsDayPoint[];
+}
+
+export interface StatsPayload {
+  days: number;
+  metrics: Record<string, StatsMetric>;
+}
+
 export interface SessionInfo {
   authenticated: true;
   expiresAt: string;

@@ -76,6 +76,7 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 
 - 20 Hintergründe in `design/assets/hintergruende/` (morgen/tag/abend/nacht × klar/bewoelkt/nebel/regen/schnee), aufbereitet mit `python scripts/build-scenes.py` nach `src/assets/design/scene/`.
 - Tageszeit aus Sonnenauf- und -untergang, Wetterlage aus dem aktuellen Wetter. Wechsel werden weich überblendet; beim Laden spult ein kurzer Zeitraffer durch einen ganzen Tag bis zur aktuellen Szene.
+- Silvester: Am 31.12. zählt die Uhr ganztägig bis Mitternacht (Europe/Berlin), die letzten zehn Sekunden groß; bis 2 Uhr folgt der Neujahrsgruß. `?event=silvester` zeigt Countdown und Feuerwerk an jedem Tag.
 - Zum Testen erzwingt `?scene=tag-schnee` (o. Ä.) eine Szene.
 
 ## Rheinpegel Köln
@@ -160,7 +161,8 @@ Die drei Control-Center-Kennzahlen (Tasks, Tickets, Erledigt) und die Social-Zah
 
 - **`events.jsonl`:** jede Änderung eines Werts als Zeile `{"t":"…","id":"cc:open","v":12}`, nur anhängen. Daraus lässt sich später alles auswerten.
 - **`state.json`:** aktueller Wert und je Kalendertag (Europe/Berlin) Start, Ende, Minimum, Maximum.
-- **„+X / −X“ hinter den Zahlen** ist die Änderung seit Tagesbeginn. Der Tagesbeginn ist der zuletzt bekannte Wert des Vortags. Die Anzeige überlebt Neuladen und Serverneustart und beginnt um Mitternacht bei 0.
+- **„+X / −X“ hinter den Zahlen** ist die Änderung seit Tagesbeginn. Der Tagesbeginn ist der letzte Wert vor Mitternacht. Lief der Server um Mitternacht nicht, zählt die Messung, die näher an Mitternacht liegt, damit nach einer Pause nicht der Zuwachs mehrerer Tage als „heute“ erscheint. Die Anzeige überlebt Neuladen und Serverneustart und beginnt um Mitternacht bei 0.
+- **Verlauf:** Ein Klick auf eine Kennzahl öffnet die Kurve über 7, 30 oder 90 Tage mit Trend, Höchst- und Tiefststand der gesamten Aufzeichnung, Tageswerten und CSV-Export. Tage ohne Aufzeichnung sind gestrichelt überbrückt.
 - **Abruf zur Auswertung** (angemeldet): `/api/stats?days=90` als JSON, `/api/stats?format=csv&days=365` als CSV für Excel.
 - Beide Dateien in `data/` sichern (Volume-Backup), sie sind die einzige Quelle der Historie.
 

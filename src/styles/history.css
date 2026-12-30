@@ -1,0 +1,225 @@
+/* ── Verlauf der Kennzahlen (Dialog) und Jahreswechsel ─────────────────── */
+
+/* Kennzahlen als Schaltfläche, optisch unverändert */
+.metric-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  transition: filter 0.2s var(--ease);
+}
+.signal-figure.metric-btn {
+  gap: 0.4rem;
+}
+.metric-btn:hover {
+  filter: brightness(1.2) drop-shadow(0 0 6px var(--c-amber-glow));
+}
+
+.history {
+  width: min(760px, calc(100vw - 2rem));
+  padding: 0;
+}
+.history-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  padding: var(--s-5) var(--s-5) var(--s-4);
+}
+.history-head,
+.history-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.history-head {
+  justify-content: space-between;
+}
+.history-foot .pw-hint {
+  flex: 1;
+}
+.history-foot .btn {
+  text-decoration: none;
+}
+.history-ranges {
+  display: flex;
+}
+.history-range {
+  min-height: 36px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--c-rule-strong);
+  background: transparent;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-ink-dim);
+  cursor: pointer;
+}
+.history-range + .history-range {
+  margin-left: -1px;
+}
+.history-range:hover {
+  color: var(--c-amber-ink);
+}
+.history-range[aria-pressed='true'] {
+  background: var(--c-amber);
+  color: var(--c-on-amber);
+}
+.history-range:focus-visible {
+  position: relative;
+}
+
+.history-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 40%), 1fr));
+  gap: var(--s-3);
+}
+.history-stats dt {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-ink-faint);
+}
+.history-stats dd {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.15;
+}
+.history-stats .history-note {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--c-ink-dim);
+}
+.history-empty {
+  padding: var(--s-6) 0;
+  color: var(--c-ink-dim);
+}
+
+.history-chart {
+  position: relative;
+  min-height: 240px;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.history-chart svg {
+  display: block;
+}
+.history-grid {
+  stroke: var(--c-rule);
+}
+.history-cross {
+  stroke: var(--c-rule-strong);
+}
+.history-axis {
+  fill: var(--c-ink-faint);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.history-line {
+  fill: none;
+  stroke: var(--c-amber);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.history-line--gap {
+  stroke-dasharray: 2 6;
+  opacity: 0.75;
+}
+.history-dot {
+  fill: var(--c-amber);
+}
+.history-dot--main {
+  stroke: var(--c-surface);
+  stroke-width: 2;
+}
+.history-tip {
+  position: absolute;
+  display: grid;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--c-rule-strong);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+  font-size: var(--fs-xs);
+  color: var(--c-ink-dim);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(12px);
+}
+.history-tip[data-side='left'] {
+  transform: translateX(calc(-100% - 12px));
+}
+.history-tip strong {
+  font-size: var(--fs-lg);
+  line-height: 1.1;
+  color: var(--c-ink);
+}
+
+.history-table summary {
+  width: fit-content;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-amber-ink);
+  cursor: pointer;
+}
+.history-table-scroll {
+  max-height: 220px;
+  margin-top: var(--s-2);
+  overflow: auto;
+}
+.history-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.history-table :is(th, td) {
+  padding: 0.2rem var(--s-2);
+  border-bottom: 1px solid var(--c-rule);
+  font-weight: 400;
+  text-align: right;
+}
+.history-table th:first-child {
+  text-align: left;
+}
+.history-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--c-surface);
+  color: var(--c-ink-faint);
+}
+
+/* Jahreswechsel unter der Sekundenskala */
+.new-year {
+  margin-top: clamp(0.3rem, 2cqi, 0.6rem);
+  font-size: clamp(1rem, 6.4cqi, 1.4rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--scene-ink-dim);
+}
+.new-year-time {
+  font-weight: 600;
+  color: var(--scene-amber);
+}
+.new-year[data-final] {
+  font-weight: 600;
+  color: var(--scene-amber);
+  text-shadow: 0 0 10px rgba(255, 154, 46, 0.6);
+}
+.clock-final {
+  font-weight: 600;
+  color: var(--scene-amber);
+  animation: clock-final 0.9s var(--ease) both;
+}
+@keyframes clock-final {
+  from {
+    opacity: 0.2;
+    transform: scale(1.25);
+  }
+}
