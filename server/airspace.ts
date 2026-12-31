@@ -29,6 +29,17 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.trim().slice(0, max) || null : null);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** Gängige Hubschraubertypen (ICAO-Kürzel), falls das Flugzeug keine Kategorie sendet, z. B. bei MLAT. */
+const HELICOPTER_TYPES = new Set(
+  ('A109 A119 A129 A139 A149 A169 A189 ALO2 ALO3 AS32 AS3B AS50 AS55 AS65 B06 B105 B212 B222 B407 B412 B427 B429 B430 B505 BK17 ' +
+    'EC20 EC25 EC30 EC35 EC45 EC55 EC75 EH10 EN28 EN48 EXPL G2CA GAZL H160 H269 H47 H500 H53 H53S H60 H64 LYNX MI24 MI8 NH90 ' +
+    'PUMA R22 R44 R66 S61 S76 S92 TIGR UH1').split(' '),
+);
+
+/** Kategorie A7 = Drehflügler; deutsche Hubschrauber tragen immer Kennzeichen mit D-H. */
+const isHelicopter = (category: unknown, type: string | null, registration: string | null) =>
+  category === 'A7' || HELICOPTER_TYPES.has(type ?? '') || Boolean(registration?.startsWith('D-H'));
+
 const EMERGENCY: Record<string, Aircraft['emergency']> = { '7500': 'hijack', '7600': 'radio', '7700': 'emergency' };
 
 /**
@@ -51,11 +62,14 @@ export function parseAircraft(input: unknown, now: number): Aircraft[] {
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || alt < -1500 || alt > 70_000) continue;
     // Kategorie C: Bodenfahrzeuge und feste Hindernisse
     if (typeof a.category === 'string' && a.category.startsWith('C')) continue;
+    const registration = text(a.r, 12);
+    const type = text(a.t, 4);
     out.set(id, {
       id,
       callsign: text(a.flight, 8),
-      registration: text(a.r, 12),
-      type: text(a.t, 4),
+      registration,
+      type,
+      helicopter: isHelicopter(a.category, type, registration),
       lat,
       lon,
       altM: Math.max(0, Math.round(alt * FT)),

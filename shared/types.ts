@@ -409,6 +409,7 @@ export interface Aircraft {
   registration: string | null;
   /** ICAO-Typkürzel, z. B. „A20N“. */
   type: string | null;
+  helicopter: boolean;
   lat: number;
   lon: number;
   altM: number;

@@ -26,6 +26,15 @@ test('Luftraum: Militär und Notfallcodes', () => {
   assert.deepEqual(list.map((a) => [a.kind, a.emergency]), [['military', null], ['civil', 'emergency'], ['civil', 'radio']]);
 });
 
+test('Luftraum: Hubschrauber nach Kategorie, Typ oder Kennzeichen', () => {
+  const heli = (over: Record<string, unknown>) => parseAircraft({ ac: [plane(over)] }, NOW)[0].helicopter;
+  assert.equal(heli({}), false);
+  assert.equal(heli({ category: 'A7', t: undefined, r: undefined }), true);
+  assert.equal(heli({ category: undefined, t: 'EC35', r: 'PH-PXX' }), true);
+  assert.equal(heli({ category: undefined, t: undefined, r: 'D-HVBH' }), true);
+  assert.equal(heli({ category: undefined, t: undefined, r: undefined }), false);
+});
+
 test('Luftraum: Boden, Fahrzeuge, alte und kaputte Einträge entfallen', () => {
   const ac = [
     plane({ alt_baro: 'ground' }), plane({ category: 'C2' }), plane({ seen_pos: 90 }), plane({ lat: undefined }),

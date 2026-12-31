@@ -6,7 +6,7 @@ import { usePolling } from '../hooks';
 import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
 import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
 import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarnings, hazardPoints, hitCivil, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
-import { KIND_COLOR, KIND_LABEL, KIND_PATH, KINDS } from '../map/kinds';
+import { HELICOPTER_ICON, iconPath, KIND_COLOR, KIND_LABEL, KINDS } from '../map/kinds';
 import { civilNear, LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers, type NearWarning } from '../map/layers';
 import type { PanelState } from '../panels';
 import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
@@ -400,7 +400,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                     <li key={a.id}>
                       <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
                         <span className="lmap-row-name">
-                          <KindIcon kind={a.kind} title /> {aircraftName(a)}
+                          <KindIcon kind={a.kind} helicopter={a.helicopter} title /> {aircraftName(a)}
                         </span>
                         <span className="lmap-dim">{a.type ?? ''}</span>
                         <span className="lmap-row-km">{km.toFixed(0)} km</span>
@@ -423,6 +423,12 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                   <KindIcon kind={k} /> {KIND_LABEL[k]}
                 </li>
               ))}
+              <li>
+                <svg className="lmap-kind" viewBox="0 0 12 12" aria-hidden>
+                  <path d={HELICOPTER_ICON} fill={KIND_COLOR.civil} />
+                </svg>{' '}
+                Hubschrauber
+              </li>
             </ul>
           ) : null}
           <p className="lmap-credit">
@@ -567,11 +573,11 @@ function PointDetails({ point, onClose }: { point: HazardPoint; onClose: () => v
 }
 
 /** Zeichen für Polizei, Rettung, Militär usw.; mit title auch für Screenreader. */
-function KindIcon({ kind, title = false }: { kind: AircraftKind; title?: boolean }) {
+function KindIcon({ kind, helicopter = false, title = false }: { kind: AircraftKind; helicopter?: boolean; title?: boolean }) {
   return (
     <svg className="lmap-kind" viewBox="0 0 12 12" {...(title ? { role: 'img' } : { 'aria-hidden': true })}>
-      {title ? <title>{KIND_LABEL[kind]}</title> : null}
-      <path d={KIND_PATH[kind]} fill={KIND_COLOR[kind]} fillRule="evenodd" />
+      {title ? <title>{helicopter ? `${KIND_LABEL[kind]}, Hubschrauber` : KIND_LABEL[kind]}</title> : null}
+      <path d={iconPath(kind, helicopter)} fill={KIND_COLOR[kind]} fillRule="evenodd" />
     </svg>
   );
 }
@@ -585,11 +591,12 @@ function Details({ a, km, onClose }: { a: Aircraft; km: number; onClose: () => v
       </button>
       <h3 className="lmap-detail-name">{aircraftName(a)}</h3>
       <p className="lmap-dim">
+        {a.helicopter ? 'Hubschrauber · ' : ''}
         {typeName(a.type)}
         {a.registration ? ` · ${a.registration}` : ''}
       </p>
       <p>
-        <KindIcon kind={a.kind} /> <strong style={{ color: KIND_COLOR[a.kind] }}>{KIND_LABEL[a.kind]}</strong>
+        <KindIcon kind={a.kind} helicopter={a.helicopter} /> <strong style={{ color: KIND_COLOR[a.kind] }}>{KIND_LABEL[a.kind]}</strong>
         {a.operator ? <span className="lmap-dim"> {a.operator}</span> : null}
       </p>
       <dl>

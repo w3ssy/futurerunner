@@ -1,6 +1,6 @@
-import type { Aircraft, AircraftKind } from '../../shared/types';
+import type { Aircraft } from '../../shared/types';
 import { LabelSpace } from './baseMap';
-import { KIND_COLOR, KIND_PATH, KINDS } from './kinds';
+import { iconPath, KIND_COLOR } from './kinds';
 import { altitudeBand, distanceKm, moved, pxPerKm, toScreen, type AltitudeBand, type LatLon, type Size, type View } from './geo';
 
 export const BAND_COLOR: Record<AltitudeBand, string> = { low: '#ff9a2e', mid: '#f2ead8', high: '#7fc9e6' };
@@ -10,7 +10,13 @@ export const EMERGENCY_LABEL = { hijack: 'Entführung (7500)', radio: 'Funkausfa
 
 /** Kantenlänge des Zeichens vor dem Namen. */
 const ICON = 11;
-let iconPaths: Record<AircraftKind, Path2D> | undefined;
+/** Path2D gibt es nur im Browser, daher erst beim Zeichnen anlegen. */
+const paths = new Map<string, Path2D>();
+function path2d(d: string): Path2D {
+  let p = paths.get(d);
+  if (!p) paths.set(d, (p = new Path2D(d)));
+  return p;
+}
 
 const TRAIL_MS = 5 * 60_000;
 /** Ein neuer Messwert verschiebt das Symbol weich statt sprunghaft. */
@@ -95,12 +101,12 @@ export class Tracks {
       }
       ctx.rotate((a.trackDeg * Math.PI) / 180);
       ctx.scale(compact ? 0.55 : 1, compact ? 0.55 : 1);
-      plane(ctx);
+      const shape = path2d(a.helicopter ? HELICOPTER : PLANE);
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = 'rgba(3, 8, 11, 0.9)';
-      ctx.stroke();
+      ctx.stroke(shape);
       ctx.fillStyle = color;
-      ctx.fill();
+      ctx.fill(shape);
       ctx.restore();
     }
     if (compact) return;
@@ -110,18 +116,18 @@ export class Tracks {
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(3, 8, 11, 0.85)';
-    const icons = (iconPaths ??= Object.fromEntries(KINDS.map((k) => [k, new Path2D(KIND_PATH[k])])) as Record<AircraftKind, Path2D>);
     for (const { t, pos: [x, y] } of items.reverse()) {
       if (!labelAll && !weight(t)) continue;
       const text = aircraftName(t.a);
       if (!labels.claim(x + 12, y - 8, ctx.measureText(text).width + ICON + 8, 16)) continue;
       const { kind } = t.a;
+      const icon = path2d(iconPath(kind, t.a.helicopter));
       ctx.save();
       ctx.translate(x + 13, y - ICON / 2);
       ctx.scale(ICON / 12, ICON / 12);
-      ctx.stroke(icons[kind]);
+      ctx.stroke(icon);
       ctx.fillStyle = KIND_COLOR[kind];
-      ctx.fill(icons[kind], 'evenodd');
+      ctx.fill(icon, 'evenodd');
       ctx.restore();
       const left = x + 13 + ICON + 4;
       ctx.strokeText(text, left, y);
@@ -143,17 +149,18 @@ export class Tracks {
   }
 }
 
-/** Umriss von oben, Nase nach Norden. */
-function plane(ctx: CanvasRenderingContext2D) {
-  ctx.beginPath();
-  for (const [x, y] of [[0, -9], [1.6, -5.5], [1.6, -2], [9, 3], [9, 5], [1.6, 2.6], [1.1, 6.4], [3.6, 8.4], [3.6, 9.6], [0, 8.6]]) ctx.lineTo(x, y);
-  for (const [x, y] of [[-3.6, 9.6], [-3.6, 8.4], [-1.1, 6.4], [-1.6, 2.6], [-9, 5], [-9, 3], [-1.6, -2], [-1.6, -5.5]]) ctx.lineTo(x, y);
-  ctx.closePath();
-}
+/** Umrisse von oben, Nase nach Norden. */
+const PLANE =
+  'M0 -9 1.6 -5.5V-2L9 3V5L1.6 2.6 1.1 6.4 3.6 8.4V9.6L0 8.6 -3.6 9.6V8.4L-1.1 6.4 -1.6 2.6 -9 5V3L-1.6 -2V-5.5Z';
+/** Rumpf mit Heckrotor, darüber zwei gekreuzte Rotorblätter. */
+const HELICOPTER =
+  'M0 -6C2.6 -6 3.2 -3 2.6 0L0.9 4V9H2.8V10.4H-2.8V9H-0.9V4L-2.6 0C-3.2 -3 -2.6 -6 0 -6Z' +
+  'M-7.6 -6.6 -6.6 -7.6 7.6 6.6 6.6 7.6ZM6.6 -7.6 7.6 -6.6 -6.6 7.6 -7.6 6.6Z';
 
 export const aircraftName = (a: Aircraft) => a.callsign ?? a.registration ?? a.id.replace('~', '').toUpperCase();
 
 const TYPES: Record<string, string> = {
+  A109: 'Leonardo AW109', A139: 'Leonardo AW139', A169: 'Leonardo AW169', EC30: 'Airbus H130', EC55: 'Airbus H155', NH90: 'NHIndustries NH90', R44: 'Robinson R44', R66: 'Robinson R66',
   A20N: 'Airbus A320neo', A21N: 'Airbus A321neo', A306: 'Airbus A300-600', A319: 'Airbus A319', A320: 'Airbus A320', A321: 'Airbus A321',
   A332: 'Airbus A330-200', A333: 'Airbus A330-300', A339: 'Airbus A330-900neo', A343: 'Airbus A340-300', A346: 'Airbus A340-600',
   A359: 'Airbus A350-900', A35K: 'Airbus A350-1000', A388: 'Airbus A380', A400: 'Airbus A400M', B38M: 'Boeing 737 MAX 8',
