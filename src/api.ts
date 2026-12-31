@@ -12,11 +12,15 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** Hängende Verbindungen gelten als Fehler, sonst bliebe ein alter Stand unbemerkt. */
+const TIMEOUT_MS = 30_000;
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
       credentials: 'same-origin',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       ...init,
       headers: {
         accept: 'application/json',
@@ -30,6 +34,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   const body = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) throw new ApiRequestError(res.status, body as ApiError | null);
+  // Verbindung mitten in der Antwort abgerissen: nicht als leeren Stand übernehmen
+  if (body === null) throw new ApiRequestError(0, { error: 'network', message: 'Server nicht erreichbar' });
   return body as T;
 }
 

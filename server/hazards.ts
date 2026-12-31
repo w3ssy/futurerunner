@@ -18,6 +18,11 @@ export interface HazardsOptions {
 
 const QUAKE_DAYS = 30;
 const MINUTE = 60_000;
+/* Die Karte fragt alle 2 Minuten. Der Cache zählt ab Ende des Abrufs (höchstens 15 s später) und muss vorher
+   ablaufen, sonst bekommt jede zweite Abfrage noch den alten Stand. */
+const NINA_TTL = 100_000;
+const WARNINGS_TTL = 220_000;
+const QUAKES_TTL = 220_000;
 
 const LEVELS: Record<string, WeatherWarning['level']> = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
 /** „SCHWERE STURMBÖEN“ → „Schwere Sturmböen“ */
@@ -140,15 +145,15 @@ export class HazardsService {
       `${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', typeName: type, outputFormat: 'application/json', bbox })}`;
     this.warnings = new Source(
       'DWD',
-      5 * MINUTE,
+      WARNINGS_TTL,
       json(() => wfs(opts.dwdUrl, '2.0.0', 'dwd:Warnungen_Gemeinden_vereinigt', `${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326`), (b) => parseWarnings(b, now())),
       o,
     );
     const nina = new NinaLoader({ url: opts.ninaUrl, bbox: opts.bbox, timeoutMs: opts.timeoutMs, fetchImpl: o.fetchImpl, now });
-    this.nina = new Source('NINA', 2 * MINUTE, () => nina.load(), o);
+    this.nina = new Source('NINA', NINA_TTL, () => nina.load(), o);
     this.quakes = new Source(
       'EMSC',
-      5 * MINUTE,
+      QUAKES_TTL,
       json(
         () =>
           `${opts.emscUrl}?${new URLSearchParams({

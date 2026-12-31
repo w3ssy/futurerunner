@@ -115,20 +115,22 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 
 | Ebene | Quelle | Cache |
 | --- | --- | --- |
-| Flugzeuge | [adsb.fi](https://adsb.fi), Reserve [adsb.lol](https://adsb.lol) (ODbL) | 10 s |
+| Flugzeuge | [adsb.fi](https://adsb.fi), Reserve [adsb.lol](https://adsb.lol) (ODbL) | 8 s |
 | Polizei, Rettung, Militär, Behörden (Zeichen vor dem Namen) | [plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db) (ODbL) | 7 Tage |
-| Unwetterwarnungen (nur Deutschland) | [DWD](https://www.dwd.de) GeoServer | 5 min |
-| NINA-Warnungen: Katastrophenschutz, KATWARN, BIWAPP, Hochwasser, Polizei | [BBK](https://warnung.bund.de) | 2 min |
-| Erdbeben der letzten 30 Tage | [EMSC](https://www.seismicportal.eu) | 5 min |
+| Unwetterwarnungen (nur Deutschland) | [DWD](https://www.dwd.de) GeoServer | knapp 4 min |
+| NINA-Warnungen: Katastrophenschutz, KATWARN, BIWAPP, Hochwasser, Polizei | [BBK](https://warnung.bund.de) | knapp 2 min |
+| Erdbeben der letzten 30 Tage | [EMSC](https://www.seismicportal.eu) | knapp 4 min |
 | Strahlung (Gamma-Ortsdosisleistung, Stundenmittel) | [BfS](https://odlinfo.bfs.de) | 20 min |
 
 - Warnflächen sind gefüllt, solange die Warnung gilt; angekündigte haben nur einen gestrichelten Rand. „Warnungen für Köln“ listet, was Köln-Deutz betrifft. Im kleinen Feld erscheinen Warnungen erst ab Stufe 2.
 - **NINA** ([server/nina.ts](server/nina.ts)) steht für Brände, Gefahrstoffe, Bombenfunde, Ausfälle von Strom oder Wasser, Hochwasser und Zivilschutz. Ein Klick auf Fläche oder Dreieck zeigt Verhaltenshinweise und Meldung. „Warnungen für Köln“ nennt auch NINA-Warnungen im Umkreis von 10 km. In der Titelzeile des kleinen Felds steht, was in Deutz gilt, aus dem Umkreis nur „Gefahr“ und „Extreme Gefahr“. Unwetter und Entwarnungen aus NINA werden weggelassen. Fehlt ein Teil der Daten, steht dort „NINA unvollständig“.
 - `/api/hazards` liefert die vier Quellen mit eigenem Stand: Fällt eine aus, zeigt nur ihre Ebene „Fehler“, der letzte Stand bleibt sichtbar. Abschalten mit `HAZARDS_ENABLED=false`.
+- **Aktualität:** Die Caches laufen kurz vor der nächsten Abfrage der Karte ab (Flüge 10 s, Warnungen 2 min). Jede Ebene nennt ihren Stand. Erreicht der Browser den Server nicht, steht auf der Karte „Warnungen nicht aktuell“; er versucht es spätestens nach 30 Sekunden und sofort bei wiederhergestelltem Netz erneut.
+- **„Neu“** markiert Warnungen für Köln, die seit dem letzten Ansehen dazugekommen sind ([src/map/seen.ts](src/map/seen.ts), je Browser gespeichert). Das Zeichen verschwindet, wenn die große Karte geschlossen wird. Verlängert der DWD eine Warnung nur, gilt sie nicht als neu. Einen Ton gibt es nicht.
 - Die Karte ersetzt keine amtliche Warn-App.
 - Flugzeuge im Umkreis von 185 km um Köln, Farbe nach Höhe. Hubschrauber haben ein eigenes Symbol (erkannt an ADS-B-Kategorie, Typ oder Kennzeichen `D-H…`). Ein Klick zeigt Typ, Kennzeichen, Höhe, Tempo, Kurs und Entfernung. Notfallcodes (7500, 7600, 7700) erscheinen rot. Flugzeuge am Boden und ohne ADS-B-/MLAT-Position fehlen.
 - **Zeichen vor dem Namen:** Polizei, Rettung, Militär, Behörde oder Zivil ([server/aircraftRegistry.ts](server/aircraftRegistry.ts)). Der Server holt die Liste als Ganzes und speichert sie nach ICAO-Adresse in `<DATA_DIR>/aircraft-registry.json`; einzelne Flugzeuge werden nirgends nachgefragt. Regeln für Rufnamen und Kennzeichen gehen vor (z. B. `HUMMEL…` und `D-HNW…` = Polizei NRW, `CHX…` = Christoph-Rettungshubschrauber). „Zivil“ heißt: nirgends als etwas anderes bekannt.
-- Quelle: [adsb.fi](https://adsb.fi) (ohne Schlüssel, höchstens 1 Abruf je Sekunde, nur private, nicht kommerzielle Nutzung, Nennung mit Link Pflicht). Antwortet sie nicht, springt [adsb.lol](https://adsb.lol) ein (ODbL, ohne Schlüssel 500 Abrufe am Tag); ist dort die Hälfte verbraucht, streckt der Server den Rest bis zum Zurücksetzen. Beide werden nur vom Server abgefragt und höchstens alle 10 Sekunden (`AIRSPACE_CACHE_SECONDS`, mindestens 5). Die Miniatur aktualisiert alle 30, die große Karte alle 10 Sekunden; dazwischen rechnet der Browser mit Kurs und Tempo weiter, höchstens 60 Sekunden. Abschalten mit `AIRSPACE_ENABLED=false`.
+- Quelle: [adsb.fi](https://adsb.fi) (ohne Schlüssel, höchstens 1 Abruf je Sekunde, nur private, nicht kommerzielle Nutzung, Nennung mit Link Pflicht). Antwortet sie nicht, springt [adsb.lol](https://adsb.lol) ein (ODbL, ohne Schlüssel 500 Abrufe am Tag); ist dort die Hälfte verbraucht, streckt der Server den Rest bis zum Zurücksetzen. Beide werden nur vom Server abgefragt und höchstens alle 8 Sekunden (`AIRSPACE_CACHE_SECONDS`, mindestens 5). Die Miniatur aktualisiert alle 30, die große Karte alle 10 Sekunden; dazwischen rechnet der Browser mit Kurs und Tempo weiter, höchstens 60 Sekunden. Abschalten mit `AIRSPACE_ENABLED=false`.
 - Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/airspace` mit 503.
 - Kartengrundlage: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende (ODbL), fest in `src/assets/map/koeln-map.json`. Im Betrieb wird kein Kartenserver abgefragt. Neu erzeugen: `node scripts/build-map.mjs`.
 

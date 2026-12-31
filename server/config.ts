@@ -254,7 +254,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       // ca. 185 km – so weit reicht auch die Kartengrundlage
       radiusNm: 100,
       listUrl: env.AIRCRAFT_LIST_URL?.trim() || 'https://raw.githubusercontent.com/sdr-enthusiasts/plane-alert-db/main/plane-alert-db.csv',
-      cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 10, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
+      // etwas kürzer als der Takt der großen Karte (10 s), sonst bekommt jede zweite Abfrage den alten Stand
+      cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 8, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
       retryAfterFailureMs: num(env.AIRSPACE_RETRY_SECONDS, 60, problems, 'AIRSPACE_RETRY_SECONDS', 30) * 1000,
       timeoutMs: num(env.AIRSPACE_TIMEOUT_SECONDS, 10, problems, 'AIRSPACE_TIMEOUT_SECONDS', 1) * 1000,
     },
@@ -266,7 +267,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       ninaUrl: env.NINA_API_URL?.trim() || 'https://warnung.bund.de/api31',
       // wie BBOX in scripts/build-map.mjs
       bbox: [49.5, 4.6, 52.4, 9.4],
-      retryAfterFailureMs: num(env.HAZARDS_RETRY_SECONDS, 120, problems, 'HAZARDS_RETRY_SECONDS', 60) * 1000,
+      retryAfterFailureMs: num(env.HAZARDS_RETRY_SECONDS, 90, problems, 'HAZARDS_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.HAZARDS_TIMEOUT_SECONDS, 15, problems, 'HAZARDS_TIMEOUT_SECONDS', 1) * 1000,
     },
     ticker: {

@@ -32,6 +32,27 @@ test('Beben und Strahlung: nur Erdbeben und Stationen in Betrieb', () => {
   assert.deepEqual(list, [{ id: 'DEZ0582', name: 'Köln-Weidenpesch', lat: 50.99, lon: 6.95, value: 0.107, at: '2026-12-31T20:00:00.000Z' }]);
 });
 
+test('Lagedaten: Im 2-Minuten-Takt der Karte sind NINA jedes Mal und DWD jedes zweite Mal frisch, auch bei langsamer Antwort', async () => {
+  let now = NOW;
+  const calls: Record<string, number> = { dwd: 0, emsc: 0, bfs: 0, nina: 0 };
+  const svc = new HazardsService({
+    dwdUrl: 'https://dwd.test/ows', emscUrl: 'https://emsc.test/q', bfsUrl: 'https://bfs.test/ows', ninaUrl: 'https://nina.test', bbox: [49.5, 4.6, 52.4, 9.4],
+    retryAfterFailureMs: 90_000, timeoutMs: 15_000, now: () => now,
+    fetchImpl: (async (url: string | URL) => {
+      const key = new URL(String(url)).hostname.split('.')[0];
+      calls[key]++;
+      return Response.json(key === 'nina' ? [] : { features: [] });
+    }) as typeof fetch,
+  });
+  for (let poll = 0; poll < 3; poll++) {
+    now = NOW + poll * 120_000;
+    const answer = svc.get();
+    now += 14_000;
+    await answer;
+  }
+  assert.deepEqual([calls.nina, calls.dwd, calls.emsc], [15, 2, 2]);
+});
+
 test('Lagedaten: Quellen sind unabhängig, werden gecacht und melden Ausfälle', async () => {
   let now = NOW;
   let down = false;

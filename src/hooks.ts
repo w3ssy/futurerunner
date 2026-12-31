@@ -23,14 +23,20 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
+/** Nach einem Fehler so bald erneut versuchen, auch wenn der normale Takt länger ist. */
+const RETRY_MS = 30_000;
+
 /**
- * Lädt periodisch. Bei Fehlern bleibt der letzte Stand erhalten.
+ * Lädt periodisch, dazu sofort bei wiederhergestelltem Netz. Bei Fehlern bleibt der letzte Stand erhalten.
+ * pauseHidden: im Hintergrund-Tab nicht abfragen, beim Zurückkehren gleich.
  * 401 → onUnauthorized (Sitzung abgelaufen).
  */
-export function usePolling<T>(load: () => Promise<T>, intervalMs: number, onUnauthorized: () => void): Polled<T> {
+export function usePolling<T>(load: () => Promise<T>, intervalMs: number, onUnauthorized: () => void, pauseHidden = false): Polled<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Fehlschläge in Folge, bei denen ein baldiger Versuch lohnt (Netz oder Server). */
+  const [failures, setFailures] = useState(0);
   const lastRun = useRef(0);
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
@@ -42,12 +48,14 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number, onUnau
       const result = await load();
       setData(result);
       setError(null);
+      setFailures(0);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         unauthorized.current();
         return;
       }
       setError(err instanceof ApiRequestError ? err.message : 'Unbekannter Fehler');
+      if (err instanceof ApiRequestError && (err.status === 0 || err.status >= 500)) setFailures((n) => n + 1);
     } finally {
       setLoading(false);
     }
@@ -55,16 +63,29 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number, onUnau
 
   useEffect(() => {
     void run();
-    const timer = window.setInterval(() => void run(), intervalMs);
+    const timer = window.setInterval(() => {
+      if (!(pauseHidden && document.hidden)) void run();
+    }, intervalMs);
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastRun.current > 60_000) void run();
+      if (document.visibilityState === 'visible' && Date.now() - lastRun.current > Math.min(60_000, intervalMs)) void run();
     };
+    const onOnline = () => void run();
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
     };
-  }, [run, intervalMs]);
+  }, [run, intervalMs, pauseHidden]);
+
+  useEffect(() => {
+    if (!failures || intervalMs <= RETRY_MS) return;
+    const timer = window.setTimeout(() => {
+      if (!(pauseHidden && document.hidden)) void run();
+    }, RETRY_MS);
+    return () => window.clearTimeout(timer);
+  }, [failures, run, intervalMs, pauseHidden]);
 
   return { data, error, loading, refresh: () => void run() };
 }

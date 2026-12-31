@@ -188,7 +188,26 @@
 .lmap-layer:hover {
   background: rgba(244, 236, 219, 0.08);
 }
+.lmap-new {
+  flex: none;
+  padding: 0 0.35em;
+  border-radius: var(--radius);
+  background: #ffc14d;
+  font-size: 0.8em;
+  font-weight: 700;
+  text-shadow: none;
+  color: #071015;
+  /* blinkt beim Erscheinen kurz und bleibt dann stehen */
+  animation: lmap-new 1s ease-in-out 6;
+}
+@keyframes lmap-new {
+  50% {
+    opacity: 0.25;
+  }
+}
 .lmap-src {
+  display: block;
+  line-height: 1.1;
   font-size: 0.8em;
 }
 .lmap-switch {
@@ -432,6 +451,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .lmap[data-expanded='true'] {
+    animation: none;
+  }
+  .lmap-new {
     animation: none;
   }
   .lmap-switch::before {

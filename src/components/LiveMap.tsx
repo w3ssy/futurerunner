@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { Aircraft, AircraftKind, AirspacePayload, CivilWarning, HazardsPayload, HazardSource } from '../../shared/types';
+import type { Aircraft, AircraftKind, CivilWarning, HazardsPayload, HazardSource } from '../../shared/types';
 import { api } from '../api';
 import { compass, count, formatTime, relativeAge } from '../format';
 import { usePolling } from '../hooks';
@@ -8,6 +8,7 @@ import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
 import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarnings, hazardPoints, hitCivil, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
 import { HELICOPTER_ICON, iconPath, KIND_COLOR, KIND_LABEL, KINDS } from '../map/kinds';
 import { civilNear, LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers, type NearWarning } from '../map/layers';
+import { civilKey, isNew, markSeen, parseSeen, updateSeen, weatherKey, type Seen } from '../map/seen';
 import type { PanelState } from '../panels';
 import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
@@ -25,6 +26,7 @@ const LARGE_POLL = 10_000;
 const HAZARD_POLL = 2 * 60_000;
 const LIST_LENGTH = 6;
 const LAYER_KEY = 'fr-map-layers';
+const SEEN_KEY = 'fr-map-seen';
 
 interface Props {
   panel: PanelState;
@@ -35,13 +37,7 @@ interface Props {
 
 /** Live-Karte im Stadtfenster: klein als Übersicht, groß zum Verschieben, Zoomen und Auswählen. */
 export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props) {
-  // Im Hintergrund-Tab nicht weiter abfragen
-  const lastPayload = useRef<AirspacePayload | null>(null);
-  const load = useCallback(async () => {
-    if (document.hidden && lastPayload.current) return lastPayload.current;
-    return (lastPayload.current = await api.airspace());
-  }, []);
-  const { data, error } = usePolling(load, expanded ? LARGE_POLL : SMALL_POLL, onExpired);
+  const { data, error } = usePolling(api.airspace, expanded ? LARGE_POLL : SMALL_POLL, onExpired, true);
 
   const { data: hazards, error: hazardError } = usePolling(api.hazards, HAZARD_POLL, onExpired);
   const [layers, setLayers] = useState<Layers>(() => {
@@ -61,6 +57,13 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       /* gilt dann nur bis zum Neuladen */
     }
   }
+  const [seen, setSeen] = useState<Seen>(() => {
+    try {
+      return parseSeen(localStorage.getItem(SEEN_KEY));
+    } catch {
+      return parseSeen(null);
+    }
+  });
   const [map, setMap] = useState<BaseMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -160,7 +163,10 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   const wasExpanded = useRef(false);
   useEffect(() => {
     if (!expanded) {
-      if (wasExpanded.current) openRef.current?.focus();
+      if (wasExpanded.current) {
+        openRef.current?.focus();
+        acknowledge.current();
+      }
       wasExpanded.current = false;
       return;
     }
@@ -272,19 +278,46 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   const chosen = layers.flights ? list.find((x) => x.a.id === selected) ?? null : null;
   const alerts = layers.flights ? list.filter((x) => x.a.emergency) : [];
   const flightProblem = !layers.flights ? null : data?.stale ? `Veraltet · ${data.staleReason}` : error;
-  const problem = mapError ? 'Karte konnte nicht geladen werden' : flightProblem;
-  const local = layers.warnings ? warningsAt(hazards, HOME) : [];
+  // Unser Server antwortet nicht: Die angezeigten Warnungen können überholt sein
+  const hazardProblem = hazardError && (layers.warnings || layers.nina) ? `Warnungen nicht aktuell · ${hazardError}` : null;
+  const problem = mapError ? 'Karte konnte nicht geladen werden' : hazardProblem ?? flightProblem;
+  const local = useMemo(() => (layers.warnings ? warningsAt(hazards, HOME) : []), [hazards, layers.warnings]);
   const civilLocal = useMemo(() => (layers.nina ? civilNear(hazards, HOME) : []), [hazards, layers.nina]);
   // Titelzeile: alles, was hier gilt, aus der Umgebung nur Gefahr. DWD-Stufe 1 kommt fast täglich vor und steht nur in der großen Karte
-  const headline = civilLocal.find((x) => x.km === 0 || x.w.level >= 3)?.w.title ?? (local[0]?.level >= 2 ? local[0].event : null);
+  const headlines = [
+    ...civilLocal.filter((x) => x.km === 0 || x.w.level >= 3).map(({ w }) => ({ title: w.title, fresh: isNew(seen, 'nina', civilKey(w)) })),
+    ...local.filter((w) => w.level >= 2).map((w) => ({ title: w.event, fresh: isNew(seen, 'dwd', weatherKey(w)) })),
+  ];
+  const headline = headlines.find((h) => h.fresh) ?? headlines[0] ?? null;
+
+  // „Neu“ bleibt, bis die große Karte nach dem Ansehen geschlossen wird
+  useEffect(() => {
+    if (!hazards) return;
+    const ok = (s: HazardSource<unknown>) => s.fetchedAt !== null && !s.error;
+    setSeen((s) =>
+      updateSeen(s, {
+        dwd: ok(hazards.warnings) ? warningsAt(hazards, HOME).map(weatherKey) : null,
+        nina: ok(hazards.nina) ? civilNear(hazards, HOME).map((x) => civilKey(x.w)) : null,
+      }),
+    );
+  }, [hazards]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+    } catch {
+      /* gilt dann nur bis zum Neuladen */
+    }
+  }, [seen]);
+  const acknowledge = useRef(() => {});
+  acknowledge.current = () => setSeen((s) => markSeen(s, { dwd: local.map(weatherKey), nina: civilLocal.map((x) => civilKey(x.w)) }));
   const shown = data ? `${count(data.aircraft.length)} Flüge` : flightProblem ? '–' : 'lädt …';
-  /** Anzahl bzw. Störung je Ebene für die Schalter. */
-  const layerInfo = (id: LayerId): { text: string; failed: boolean } | null => {
-    if (id === 'flights') return { text: data ? count(data.aircraft.length) : flightProblem ? 'Fehler' : '…', failed: Boolean(flightProblem) };
+  /** Anzahl, Stand bzw. Störung je Ebene für die Schalter. */
+  const layerInfo = (id: LayerId): { text: string; failed: boolean; at: string | null } | null => {
+    if (id === 'flights') return { text: data ? count(data.aircraft.length) : flightProblem ? 'Fehler' : '…', failed: Boolean(flightProblem), at: data?.fetchedAt ?? null };
     if (id !== 'warnings' && id !== 'nina' && id !== 'quakes' && id !== 'radiation') return null;
     const src: HazardSource<unknown> | undefined = hazards?.[id];
-    const reason = src?.error ?? (hazards ? null : hazardError);
-    return { text: src?.fetchedAt ? count(src.items.length) : reason ? 'Fehler' : '…', failed: Boolean(reason) };
+    const reason = hazardError ?? src?.error;
+    return { text: src?.fetchedAt ? count(src.items.length) : reason ? 'Fehler' : '…', failed: Boolean(reason), at: src?.fetchedAt ?? null };
   };
 
   return (
@@ -318,7 +351,14 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
           name="Lagekarte"
           panel={panel}
           meta={
-            headline ? <span className="spanel-warn" title={headline}>{headline}</span> : layers.flights ? shown : null
+            headline ? (
+              <>
+                {headline.fresh ? <NewBadge /> : null}
+                {headline.fresh && panel.open ? null : <span className="spanel-warn" title={headline.title}>{headline.title}</span>}
+              </>
+            ) : layers.flights ? (
+              shown
+            ) : null
           }
           actions={
             <button ref={openRef} type="button" className="spanel-action" aria-label="Lagekarte groß öffnen" title="Groß öffnen" onClick={() => onExpandedChange(true)}>
@@ -341,6 +381,8 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             <WarningIcon /> {problem}
           </p>
         ) : null}
+        {/* In der Titelzeile bliebe neben „Neu“ kaum Platz für den Titel */}
+        {!expanded && headline?.fresh ? <p className="lmap-problem">{headline.title}</p> : null}
         {expanded ? null : <p className="lmap-credit">© OpenStreetMap · {data?.source ?? 'adsb.fi'} · DWD · BBK</p>}
       </div>
 
@@ -369,7 +411,13 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                         <button type="button" role="switch" aria-checked={layers[l.id]} className="lmap-layer" onClick={() => toggleLayer(l.id)}>
                           <span className="lmap-switch" aria-hidden="true" />
                           <span>
-                            {l.label} {l.source ? <span className="lmap-dim lmap-src">{l.source}</span> : null}
+                            {l.label}
+                            {l.source ? (
+                              <span className="lmap-dim lmap-src">
+                                {l.source}
+                                {info?.at && layers[l.id] ? ` · Stand ${formatTime(info.at)}` : ''}
+                              </span>
+                            ) : null}
                           </span>
                           {info && layers[l.id] ? <span className={info.failed ? 'spanel-warn' : 'lmap-dim'}>{info.text}</span> : null}
                         </button>
@@ -390,7 +438,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
             {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
             {layers.warnings || layers.nina ? (
-              <LocalWarnings hazards={hazards} error={hazardError} layers={layers} weather={local} civil={civilLocal} selected={selected} onSelect={setSelected} />
+              <LocalWarnings hazards={hazards} error={hazardError} layers={layers} weather={local} civil={civilLocal} seen={seen} selected={selected} onSelect={setSelected} />
             ) : null}
             {layers.flights ? (
               <div className="lmap-near">
@@ -461,23 +509,26 @@ const day = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '
 const period = (from: string, to: string | null) =>
   to ? `${span.format(new Date(from))} bis ${span.format(new Date(to))}` : `seit ${day.format(new Date(from))}, bis auf Weiteres`;
 
+const NewBadge = () => <span className="lmap-new">Neu</span>;
+
 interface LocalWarningsProps {
   hazards: HazardsPayload | null;
   error: string | null;
   layers: Layers;
   weather: ReturnType<typeof warningsAt>;
   civil: NearWarning[];
+  seen: Seen;
   selected: string | null;
   onSelect: (id: string | null) => void;
 }
 
 /** Warnungen für Köln-Deutz und NINA-Warnungen im Umkreis. „Keine“ nur, wenn die Quelle wirklich geantwortet hat. */
-function LocalWarnings({ hazards, error, layers, weather, civil, selected, onSelect }: LocalWarningsProps) {
+function LocalWarnings({ hazards, error, layers, weather, civil, seen, selected, onSelect }: LocalWarningsProps) {
   const status = (source: HazardSource<unknown> | undefined, empty: boolean, none: string) => {
-    const reason = source ? source.error : error;
+    const reason = source?.error;
     if (reason) return <p className="spanel-warn">{reason}{source?.fetchedAt ? ` · Stand ${formatTime(source.fetchedAt)}` : ''}</p>;
     if (!source?.fetchedAt) return <p className="lmap-dim">wird geladen …</p>;
-    return empty ? <p className="lmap-dim">{none}</p> : null;
+    return empty ? <p className="lmap-dim">{none} · Stand {formatTime(source.fetchedAt)}</p> : null;
   };
   return (
     <div className="lmap-warnings">
@@ -486,7 +537,7 @@ function LocalWarnings({ hazards, error, layers, weather, civil, selected, onSel
         {civil.map(({ w, km }) => (
           <li key={w.id} className="lmap-warning" style={{ borderColor: CIVIL_COLOR[w.level] }}>
             <button type="button" className="lmap-warning-btn" aria-pressed={w.id === selected} onClick={() => onSelect(w.id === selected ? null : w.id)}>
-              <strong>{w.title}</strong>
+              {isNew(seen, 'nina', civilKey(w)) ? <NewBadge /> : null} <strong>{w.title}</strong>
               <br />
               <span className="lmap-dim">
                 NINA · {CIVIL_LABEL[w.level]}
@@ -497,14 +548,16 @@ function LocalWarnings({ hazards, error, layers, weather, civil, selected, onSel
         ))}
         {weather.map((w) => (
           <li key={w.id} className="lmap-warning" style={{ borderColor: WARNING_COLOR[w.level] }} title={w.description}>
-            <strong>{w.event}</strong> <span className="lmap-dim">{WARNING_LABEL[w.level]}</span>
+            {isNew(seen, 'dwd', weatherKey(w)) ? <NewBadge /> : null} <strong>{w.event}</strong> <span className="lmap-dim">{WARNING_LABEL[w.level]}</span>
             <br />
             {period(w.onset, w.expires)}
           </li>
         ))}
       </ul>
-      {layers.nina ? status(hazards?.nina, !civil.length, 'Keine NINA-Warnung') : null}
-      {layers.warnings ? status(hazards?.warnings, !weather.length, 'Keine Unwetterwarnung') : null}
+      {/* Erreicht der Browser unseren Server nicht, ist auch „Keine Warnung“ nicht mehr sicher */}
+      {error ? <p className="spanel-warn">{error}</p> : null}
+      {layers.nina && !error ? status(hazards?.nina, !civil.length, 'Keine NINA-Warnung') : null}
+      {layers.warnings && !error ? status(hazards?.warnings, !weather.length, 'Keine Unwetterwarnung') : null}
     </div>
   );
 }
