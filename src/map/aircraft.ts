@@ -61,6 +61,12 @@ export class Tracks {
     return { lat: p.lat + t.offset.lat * k, lon: p.lon + t.offset.lon * k };
   }
 
+  /** Gezeichnete Position; null, wenn das Flugzeug nicht mehr gemeldet wird. */
+  where(id: string, now: number): LatLon | null {
+    const t = this.map.get(id);
+    return t ? this.position(t, now) : null;
+  }
+
   draw(ctx: CanvasRenderingContext2D, v: View, size: Size, now: number, selected: string | null, compact: boolean) {
     const labels = new LabelSpace();
     const labelAll = !compact && pxPerKm(v) > 4;

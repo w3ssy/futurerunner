@@ -6,12 +6,15 @@ import { usePolling } from '../hooks';
 import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
 import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
 import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarnings, hazardPoints, hitCivil, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
+import { Follower } from '../map/follow';
 import { HELICOPTER_ICON, iconPath, KIND_COLOR, KIND_LABEL, KINDS } from '../map/kinds';
 import { civilNear, LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers, type NearWarning } from '../map/layers';
 import { civilKey, isNew, markSeen, parseSeen, updateSeen, weatherKey, type Seen } from '../map/seen';
+import { drawRadar, RADAR_MAX_AGE_MS, RadarImages } from '../map/radar';
 import type { PanelState } from '../panels';
-import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
+import { distanceKm, moved, pan, toScreen, viewAround, worldX, worldY, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
+import { RadarBar } from './RadarBar';
 import { PanelHead } from './ScenePanel';
 
 /** Köln-Deutz, derselbe Punkt wie beim Wetter. */
@@ -24,9 +27,16 @@ const SMALL_POLL = 30_000;
 const LARGE_POLL = 10_000;
 /** NINA-Warnungen sind eilig; der Server holt die übrigen Quellen seltener. */
 const HAZARD_POLL = 2 * 60_000;
+const RADAR_POLL = 60_000;
+/** Bildwechsel beim Abspielen; am Ende länger stehen lassen. */
+const RADAR_STEP_MS = 450;
+const RADAR_END_MS = 1500;
+/** Wo ein verfolgtes Flugzeug steht (Anteil der Höhe); schmal weiter oben, weil unten die Angaben liegen. */
+const followHeight = () => (window.matchMedia('(max-width: 780px)').matches ? 0.33 : 0.5);
 const LIST_LENGTH = 6;
 const LAYER_KEY = 'fr-map-layers';
 const SEEN_KEY = 'fr-map-seen';
+const RADAR_BAR_KEY = 'fr-map-radar-bar';
 
 interface Props {
   panel: PanelState;
@@ -57,6 +67,38 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       /* gilt dann nur bis zum Neuladen */
     }
   }
+  const loadRadar = useCallback(() => (layers.radar ? api.radar() : Promise.resolve(null)), [layers.radar]);
+  const { data: radarData, error: radarError } = usePolling(loadRadar, RADAR_POLL, onExpired, true);
+  const radar = layers.radar ? radarData : null;
+  /** Abstand zur neuesten Messung in Minuten; bleibt gleich, wenn eine neue eintrifft. */
+  const [radarMinutes, setRadarMinutes] = useState(0);
+  const [radarPlaying, setRadarPlaying] = useState(false);
+  const [radarBarOpen, setRadarBarOpen] = useState(() => {
+    try {
+      return localStorage.getItem(RADAR_BAR_KEY) !== 'zu';
+    } catch {
+      return true;
+    }
+  });
+  function toggleRadarBar(open: boolean) {
+    setRadarBarOpen(open);
+    try {
+      localStorage.setItem(RADAR_BAR_KEY, open ? 'auf' : 'zu');
+    } catch {
+      /* gilt dann nur bis zum Neuladen */
+    }
+  }
+  const [, setRadarLoads] = useState(0);
+  const [radarImages] = useState(() => new RadarImages(() => setRadarLoads((n) => n + 1)));
+  const radarIndex = radar ? radar.frames.findIndex((f) => f.minutes === (expanded ? radarMinutes : 0)) : -1;
+  const radarFrame = radar?.frames[radarIndex] ?? null;
+  const radarOld = radar !== null && Date.now() - Date.parse(radar.reference) > RADAR_MAX_AGE_MS;
+  /** Zuletzt fertiges Bild bleibt stehen, bis das nächste geladen ist. */
+  const radarShown = useRef<HTMLCanvasElement | null>(null);
+  if (!radarFrame || (!expanded && radarOld)) radarShown.current = null;
+  else radarShown.current = radarImages.ready(radarFrame.id) ?? radarShown.current;
+  const radarImage = radarShown.current;
+
   const [seen, setSeen] = useState<Seen>(() => {
     try {
       return parseSeen(localStorage.getItem(SEEN_KEY));
@@ -67,6 +109,14 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   const [map, setMap] = useState<BaseMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  /** Flugzeug, dem die Karte folgt; endet, sobald man sie selbst verschiebt. */
+  const [followId, setFollowId] = useState<string | null>(null);
+  const followed = expanded && layers.flights && followId !== null && followId === selected ? followId : null;
+  const follower = useRef(new Follower());
+  const pickFlight = (id: string | null) => {
+    setSelected(id);
+    setFollowId(id);
+  };
   const rootRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -75,8 +125,9 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   const view = useRef<View | null>(null);
   const size = useRef<Size>({ w: 0, h: 0 });
   const redraw = useRef(true);
-  const live = useRef({ map, selected, expanded, layers, hazards });
-  live.current = { map, selected, expanded, layers, hazards };
+  const radarBounds = radar?.bounds ?? null;
+  const live = useRef({ map, selected, expanded, layers, hazards, radarImage, radarBounds, followed });
+  live.current = { map, selected, expanded, layers, hazards, radarImage, radarBounds, followed };
 
   useEffect(() => {
     let active = true;
@@ -91,7 +142,35 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   }, [data]);
   useEffect(() => {
     redraw.current = true;
-  }, [data, map, selected, layers, hazards]);
+  }, [data, map, selected, layers, hazards, radarImage, followed]);
+  useEffect(() => {
+    follower.current.stop();
+  }, [followed]);
+  useEffect(() => {
+    if (!expanded) setFollowId(null);
+  }, [expanded]);
+
+  // Radar: gezeigtes Bild holen, beim Abspielen die nächsten vorab
+  useEffect(() => {
+    if (radar) radarImages.keep(radar.frames.map((f) => f.id));
+  }, [radar, radarImages]);
+  useEffect(() => {
+    if (!radar || radarIndex < 0) return;
+    for (let i = 0; i < (radarPlaying ? 4 : 1); i++) radarImages.load(radar.frames[(radarIndex + i) % radar.frames.length].id);
+  }, [radar, radarIndex, radarPlaying, radarImages]);
+  const radarNext = radar && radarPlaying ? radar.frames[(radarIndex + 1) % radar.frames.length] : null;
+  const radarNextState = radarNext && radarImages.state(radarNext.id);
+  useEffect(() => {
+    if (!radarNext || (radarNextState !== 'ready' && radarNextState !== 'failed')) return;
+    const last = radarNext.minutes === radar?.frames[0].minutes;
+    const timer = window.setTimeout(() => setRadarMinutes(radarNext.minutes), last ? RADAR_END_MS : RADAR_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [radar, radarNext, radarNextState]);
+  useEffect(() => {
+    if (expanded && layers.radar) return;
+    setRadarPlaying(false);
+    setRadarMinutes(0);
+  }, [expanded, layers.radar]);
 
   // Ausschnitt an die Größe anpassen; beim Wechsel klein ↔ groß neu auf Köln ausrichten
   useEffect(() => {
@@ -125,7 +204,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       raf = requestAnimationFrame(tick);
       const cur = live.current;
       if (!redraw.current && t - last < (cur.expanded && !reduced.matches ? 50 : 1000)) return;
-      const v = view.current;
+      let v = view.current;
       const { w, h } = size.current;
       if (!v || !cur.map || !w || !h) return;
       redraw.current = false;
@@ -133,15 +212,23 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
       const now = Date.now();
+      const at = cur.followed ? tracks.current.where(cur.followed, now) : null;
+      if (at) {
+        const target = { x: worldX(at.lon), y: worldY(at.lat) + ((0.5 - followHeight()) * h) / v.scale };
+        const next = follower.current.step(v, target, t, reduced.matches);
+        v = view.current = next.view;
+        redraw.current = next.moving;
+      }
       // Minute im Schlüssel: Angekündigte Warnungen werden gültig, abgelaufene verschwinden
       const key = [v.x, v.y, v.scale, pw, ph, cur.expanded, document.fonts.status, Math.floor(now / 60_000)].join();
-      const parts = [cur.map, cur.layers, cur.hazards];
+      const parts = [cur.map, cur.layers, cur.hazards, cur.radarImage];
       if (key !== baseKey || parts.some((p, i) => p !== baseParts[i])) {
         baseKey = key;
         baseParts = parts;
         for (const c of [canvas, base]) if (c.width !== pw || c.height !== ph) [c.width, c.height] = [pw, ph];
         baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         drawBase(baseCtx, cur.map, v, size.current, HOME, !cur.expanded, cur.layers, () => {
+          if (cur.radarImage && cur.radarBounds) drawRadar(baseCtx, cur.radarImage, cur.radarBounds, v, size.current, !cur.expanded);
           if (cur.layers.warnings && cur.hazards)
             drawWarnings(baseCtx, cur.hazards.warnings.items.filter((w) => Date.parse(w.expires) > now), v, size.current, now);
         });
@@ -183,8 +270,23 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     if (view.current) view.current = next(view.current);
     redraw.current = true;
   }, []);
-  const zoom = (factor: number) => change((v) => zoomAt(v, factor, size.current.w / 2, size.current.h / 2, size.current));
-  const reset = () => change(() => viewAround(HOME, LARGE_SPAN_KM, size.current));
+  /** Beim Folgen bleibt das Flugzeug beim Zoomen stehen, sonst der Punkt unter dem Zeiger. */
+  const zoomTo = useCallback(
+    (v: View, factor: number, px: number, py: number) => {
+      const { w, h } = size.current;
+      return live.current.followed ? zoomAt(v, factor, w / 2, h * followHeight(), size.current) : zoomAt(v, factor, px, py, size.current);
+    },
+    [],
+  );
+  const zoom = (factor: number) => change((v) => zoomTo(v, factor, size.current.w / 2, size.current.h / 2));
+  const drag = (dx: number, dy: number) => {
+    setFollowId(null);
+    change((v) => pan(v, dx, dy, HOME, MAX_PAN_KM));
+  };
+  const reset = () => {
+    setFollowId(null);
+    change(() => viewAround(HOME, LARGE_SPAN_KM, size.current));
+  };
 
   // Mausrad braucht einen nicht-passiven Listener, sonst scrollt die Seite mit
   useEffect(() => {
@@ -194,11 +296,11 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const lines = e.deltaMode === 1 ? 30 : 1;
-      change((v) => zoomAt(v, Math.exp(-e.deltaY * lines * 0.0015), e.clientX - r.left, e.clientY - r.top, size.current));
+      change((v) => zoomTo(v, Math.exp(-e.deltaY * lines * 0.0015), e.clientX - r.left, e.clientY - r.top));
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [expanded, change]);
+  }, [expanded, change, zoomTo]);
 
   const points = useMemo(() => hazardPoints(hazards, layers), [hazards, layers]);
   const civil = layers.nina ? hazards?.nina.items ?? [] : [];
@@ -225,9 +327,9 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
       const r = e.currentTarget.getBoundingClientRect();
       const [mx, my] = [(e.clientX + other.x) / 2 - r.left, (e.clientY + other.y) / 2 - r.top];
-      if (before > 10) change((v) => zoomAt(pan(v, dx / 2, dy / 2, HOME, MAX_PAN_KM), after / before, mx, my, size.current));
+      if (before > 10) change((v) => zoomTo(live.current.followed ? v : pan(v, dx / 2, dy / 2, HOME, MAX_PAN_KM), after / before, mx, my));
     } else if (travelled.current > 4) {
-      change((v) => pan(v, dx, dy, HOME, MAX_PAN_KM));
+      drag(dx, dy);
     }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
@@ -238,8 +340,9 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     const [px, py] = [e.clientX - r.left, e.clientY - r.top];
     const reach = e.pointerType === 'touch' ? 28 : 18;
     const flight = layers.flights ? tracks.current.hit(px, py, view.current, size.current, Date.now(), reach) : null;
+    if (flight) return pickFlight(flight);
     setSelected(
-      flight ?? hitPoint(points, px, py, view.current, size.current, reach) ?? hitCivil(civil, px, py, view.current, size.current, reach),
+      hitPoint(points, px, py, view.current, size.current, reach) ?? hitCivil(civil, px, py, view.current, size.current, reach),
     );
   }
 
@@ -248,17 +351,18 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   onKeyDown.current = (e) => {
     if (e.target !== document.body && !rootRef.current?.contains(e.target as Node)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Zeitleiste des Radars behält ihre Pfeiltasten
+    if (e.target instanceof HTMLInputElement && e.key !== 'Escape') return;
     const step = 80;
-    const move = (dx: number, dy: number) => change((v) => pan(v, dx, dy, HOME, MAX_PAN_KM));
     const actions: Record<string, () => void> = {
       Escape: () => onExpandedChange(false),
       '+': () => zoom(1.5),
       '-': () => zoom(1 / 1.5),
       '0': reset,
-      ArrowLeft: () => move(step, 0),
-      ArrowRight: () => move(-step, 0),
-      ArrowUp: () => move(0, step),
-      ArrowDown: () => move(0, -step),
+      ArrowLeft: () => drag(step, 0),
+      ArrowRight: () => drag(-step, 0),
+      ArrowUp: () => drag(0, step),
+      ArrowDown: () => drag(0, -step),
     };
     if (!actions[e.key]) return;
     e.preventDefault();
@@ -314,6 +418,10 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   /** Anzahl, Stand bzw. Störung je Ebene für die Schalter. */
   const layerInfo = (id: LayerId): { text: string; failed: boolean; at: string | null } | null => {
     if (id === 'flights') return { text: data ? count(data.aircraft.length) : flightProblem ? 'Fehler' : '…', failed: Boolean(flightProblem), at: data?.fetchedAt ?? null };
+    if (id === 'radar') {
+      const failed = Boolean(radarError ?? radar?.error);
+      return { text: failed ? 'Fehler' : radar ? '' : '…', failed, at: radar?.reference ?? null };
+    }
     if (id !== 'warnings' && id !== 'nina' && id !== 'quakes' && id !== 'radiation') return null;
     const src: HazardSource<unknown> | undefined = hazards?.[id];
     const reason = hazardError ?? src?.error;
@@ -326,6 +434,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       className={expanded ? 'lmap' : 'lmap spanel'}
       data-panel={panel.id}
       data-expanded={expanded}
+      data-radar={radarFrame ? (radarBarOpen ? 'open' : 'closed') : undefined}
       data-open={expanded || panel.open}
       aria-labelledby="lmap-title"
     >
@@ -400,7 +509,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                 ⌖
               </button>
             </div>
-            <details className="lmap-box lmap-layers" open={window.matchMedia('(min-width: 781px)').matches || undefined}>
+            <details className="lmap-box lmap-layers">
               <summary className="lmap-sub">Ebenen</summary>
               {(['live', 'base'] as const).map((group) => (
                 <ul key={group} className="lmap-list">
@@ -434,7 +543,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                 {alerts.map(({ a }) => `${aircraftName(a)}: ${EMERGENCY_LABEL[a.emergency!]}`).join(' · ')}
               </p>
             ) : null}
-            {chosen ? <Details a={chosen.a} km={chosen.km} onClose={() => setSelected(null)} /> : null}
+            {chosen ? <Details a={chosen.a} km={chosen.km} followed={followed !== null} onFollow={() => pickFlight(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
             {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
             {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
             {layers.warnings || layers.nina ? (
@@ -446,7 +555,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                 <ol className="lmap-list">
                   {list.slice(0, LIST_LENGTH).map(({ a, km }) => (
                     <li key={a.id}>
-                      <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
+                      <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => pickFlight(a.id === selected ? null : a.id)}>
                         <span className="lmap-row-name">
                           <KindIcon kind={a.kind} helicopter={a.helicopter} title /> {aircraftName(a)}
                         </span>
@@ -459,6 +568,29 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
               </div>
             ) : null}
           </div>
+          {radar && radarFrame ? (
+            <RadarBar
+              frames={radar.frames}
+              index={radarIndex}
+              playing={radarPlaying}
+              open={radarBarOpen}
+              note={
+                radarError ?? radar.error
+                  ? { text: radarError ?? radar.error!, failed: true }
+                  : radarImages.state(radarFrame.id) === 'failed'
+                    ? { text: 'Bild fehlt', failed: true }
+                    : radarImages.ready(radarFrame.id)
+                      ? null
+                      : { text: 'lädt …', failed: false }
+              }
+              onIndex={(i) => {
+                setRadarPlaying(false);
+                setRadarMinutes(radar.frames[i].minutes);
+              }}
+              onPlay={setRadarPlaying}
+              onOpen={toggleRadarBar}
+            />
+          ) : null}
           {layers.flights ? (
             <ul className="lmap-legend" aria-label="Zeichenerklärung: Flughöhe und Art">
               {(Object.keys(BAND_LABEL) as AltitudeBand[]).map((b) => (
@@ -635,7 +767,7 @@ function KindIcon({ kind, helicopter = false, title = false }: { kind: AircraftK
   );
 }
 
-function Details({ a, km, onClose }: { a: Aircraft; km: number; onClose: () => void }) {
+function Details({ a, km, followed, onFollow, onClose }: { a: Aircraft; km: number; followed: boolean; onFollow: () => void; onClose: () => void }) {
   const climb = a.verticalMs > 1.5 ? '↗ steigt' : a.verticalMs < -1.5 ? '↘ sinkt' : '→ hält Höhe';
   return (
     <div className="lmap-detail">
@@ -674,6 +806,13 @@ function Details({ a, km, onClose }: { a: Aircraft; km: number; onClose: () => v
           <dd>{km.toFixed(0)} km</dd>
         </div>
       </dl>
+      {followed ? (
+        <p className="lmap-dim lmap-follow">Karte folgt</p>
+      ) : (
+        <button type="button" className="lmap-btn lmap-follow" onClick={onFollow}>
+          Flugzeug folgen
+        </button>
+      )}
     </div>
   );
 }

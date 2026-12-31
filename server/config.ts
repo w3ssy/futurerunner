@@ -71,7 +71,7 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
-  /** Weitere Kartenebenen: DWD- und NINA-Warnungen, Erdbeben (EMSC), Strahlung (BfS). */
+  /** Weitere Kartenebenen: Regenradar, DWD- und NINA-Warnungen, Erdbeben (EMSC), Strahlung (BfS). */
   hazards: {
     enabled: boolean;
     dwdUrl: string;

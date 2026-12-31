@@ -15,6 +15,7 @@ import { RhineService, RhineUnavailableError } from './rhine.js';
 import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
 import { HazardsService } from './hazards.js';
+import { RadarService, RadarUnavailableError } from './radar.js';
 import { AircraftRegistry } from './aircraftRegistry.js';
 import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
 import { createSocialService, type SocialService } from './social.js';
@@ -108,6 +109,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     : undefined;
   const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, registry, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const hazards = config.hazards.enabled ? new HazardsService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
+  const radar = config.hazards.enabled ? new RadarService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const social = deps.socialService ?? createSocialService(
       config.socialDemoMode,
       { cacheTtlMs: config.social.cacheTtlMs, retryAfterFailureMs: config.social.retryAfterFailureMs, now, log: app.log },
@@ -173,7 +175,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    if (req.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'no-store');
   });
 
   app.setErrorHandler((err: { statusCode?: number; message?: string; code?: string }, req, reply) => {
@@ -435,6 +437,28 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     priv.get('/api/hazards', async (_req, reply) => {
       if (!hazards) return apiError(reply, 404, { error: 'hazards_disabled', message: 'Lagedaten sind abgeschaltet' });
       return hazards.get();
+    });
+
+    priv.get('/api/radar', async (_req, reply) => {
+      if (!radar) return apiError(reply, 404, { error: 'hazards_disabled', message: 'Lagedaten sind abgeschaltet' });
+      try {
+        return await radar.get();
+      } catch (err) {
+        if (err instanceof RadarUnavailableError) return apiError(reply, 503, { error: 'radar_unavailable', message: err.message });
+        throw err;
+      }
+    });
+
+    priv.get<{ Params: { id: string } }>('/api/radar/:id', async (req, reply) => {
+      try {
+        const image = await radar?.image(req.params.id);
+        if (!image) return apiError(reply, 404, { error: 'not_found', message: 'Radarbild nicht vorhanden' });
+        // Bezugszeit und Gültigkeit stehen in der Adresse: Das Bild ändert sich nie
+        return reply.header('Cache-Control', 'private, max-age=7200, immutable').type('image/png').send(image);
+      } catch (err) {
+        if (err instanceof RadarUnavailableError) return apiError(reply, 503, { error: 'radar_unavailable', message: err.message });
+        throw err;
+      }
     });
 
     priv.get('/api/tv', async () => tv.get());

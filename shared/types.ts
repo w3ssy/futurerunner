@@ -436,6 +436,18 @@ export interface AirspacePayload {
   staleReason: string | null;
 }
 
+/** Regenradar des DWD: Zeitleiste, die Bilder liegen unter /api/radar/<id>. */
+export interface RadarPayload {
+  /** Neueste Messung. */
+  reference: string;
+  /** Grenzen der Bilder [Süd, West, Nord, Ost], Web-Mercator. */
+  bounds: [number, number, number, number];
+  /** minutes: Abstand zur neuesten Messung, größer 0 = Vorhersage. */
+  frames: { minutes: number; at: string; id: string }[];
+  fetchedAt: string;
+  error: string | null;
+}
+
 // ── Lagedaten (weitere Ebenen der Live-Karte) ────────────────────────────
 
 /** Eine Quelle mit eigenem Stand: Fällt sie aus, bleiben die anderen Ebenen nutzbar. */

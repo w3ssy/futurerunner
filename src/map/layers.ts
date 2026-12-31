@@ -3,6 +3,7 @@ import { distanceKm, type LatLon } from './geo';
 
 export const LAYERS = [
   { id: 'flights', label: 'Flugzeuge', source: 'adsb.fi', group: 'live', on: true },
+  { id: 'radar', label: 'Regenradar', source: 'DWD', group: 'live', on: true },
   { id: 'warnings', label: 'Unwetterwarnungen', source: 'DWD', group: 'live', on: true },
   { id: 'nina', label: 'NINA-Warnungen', source: 'BBK', group: 'live', on: true },
   { id: 'quakes', label: 'Erdbeben, 30 Tage', source: 'EMSC', group: 'live', on: true },

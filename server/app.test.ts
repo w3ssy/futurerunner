@@ -123,7 +123,7 @@ function sessionCookie(res: { cookies: { name: string; value: string }[] }): str
 
 test('private Endpunkte verlangen eine Sitzung', async () => {
   const { app } = await setup();
-  for (const url of ['/api/session', '/api/weather', '/api/social', '/api/airspace', '/api/hazards']) {
+  for (const url of ['/api/session', '/api/weather', '/api/social', '/api/airspace', '/api/hazards', '/api/radar', '/api/radar/29000000-29000000']) {
     const res = await app.inject({ url });
     assert.equal(res.statusCode, 401, url);
   }
