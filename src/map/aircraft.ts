@@ -1,12 +1,16 @@
-import type { Aircraft } from '../../shared/types';
+import type { Aircraft, AircraftKind } from '../../shared/types';
 import { LabelSpace } from './baseMap';
+import { KIND_COLOR, KIND_PATH, KINDS } from './kinds';
 import { altitudeBand, distanceKm, moved, pxPerKm, toScreen, type AltitudeBand, type LatLon, type Size, type View } from './geo';
 
 export const BAND_COLOR: Record<AltitudeBand, string> = { low: '#ff9a2e', mid: '#f2ead8', high: '#7fc9e6' };
 export const BAND_LABEL: Record<AltitudeBand, string> = { low: 'unter 3.000 m', mid: '3.000–8.000 m', high: 'über 8.000 m' };
 const ALERT = '#ff6b52';
-const MILITARY = '#b6e07a';
 export const EMERGENCY_LABEL = { hijack: 'Entführung (7500)', radio: 'Funkausfall (7600)', emergency: 'Notfall (7700)' } as const;
+
+/** Kantenlänge des Zeichens vor dem Namen. */
+const ICON = 11;
+let iconPaths: Record<AircraftKind, Path2D> | undefined;
 
 const TRAIL_MS = 5 * 60_000;
 /** Ein neuer Messwert verschiebt das Symbol weich statt sprunghaft. */
@@ -55,7 +59,7 @@ export class Tracks {
     const labels = new LabelSpace();
     const labelAll = !compact && pxPerKm(v) > 4;
     // Ausgewählte und auffällige zuletzt zeichnen, dafür zuerst beschriften
-    const weight = (t: Track) => (t.a.id === selected ? 3 : t.a.emergency ? 2 : t.a.military ? 1 : 0);
+    const weight = (t: Track) => (t.a.id === selected ? 3 : t.a.emergency ? 2 : t.a.kind !== 'civil' ? 1 : 0);
     const items = [...this.map.values()].map((t) => ({ t, pos: toScreen(this.position(t, now), v, size) }));
     items.sort((a, b) => weight(a.t) - weight(b.t));
 
@@ -63,7 +67,7 @@ export class Tracks {
       const { a } = t;
       if (x < -200 || y < -200 || x > size.w + 200 || y > size.h + 200) continue;
       const isSelected = a.id === selected;
-      const color = a.emergency ? ALERT : a.military ? MILITARY : BAND_COLOR[altitudeBand(a.altM)];
+      const color = a.emergency ? ALERT : a.kind !== 'civil' ? KIND_COLOR[a.kind] : BAND_COLOR[altitudeBand(a.altM)];
 
       if (!compact) {
         ctx.beginPath();
@@ -106,13 +110,23 @@ export class Tracks {
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(3, 8, 11, 0.85)';
+    const icons = (iconPaths ??= Object.fromEntries(KINDS.map((k) => [k, new Path2D(KIND_PATH[k])])) as Record<AircraftKind, Path2D>);
     for (const { t, pos: [x, y] } of items.reverse()) {
       if (!labelAll && !weight(t)) continue;
       const text = aircraftName(t.a);
-      if (!labels.claim(x + 12, y - 8, ctx.measureText(text).width + 4, 16)) continue;
-      ctx.strokeText(text, x + 13, y);
-      ctx.fillStyle = t.a.emergency ? ALERT : t.a.military ? MILITARY : '#f4ecdb';
-      ctx.fillText(text, x + 13, y);
+      if (!labels.claim(x + 12, y - 8, ctx.measureText(text).width + ICON + 8, 16)) continue;
+      const { kind } = t.a;
+      ctx.save();
+      ctx.translate(x + 13, y - ICON / 2);
+      ctx.scale(ICON / 12, ICON / 12);
+      ctx.stroke(icons[kind]);
+      ctx.fillStyle = KIND_COLOR[kind];
+      ctx.fill(icons[kind], 'evenodd');
+      ctx.restore();
+      const left = x + 13 + ICON + 4;
+      ctx.strokeText(text, left, y);
+      ctx.fillStyle = t.a.emergency ? ALERT : kind !== 'civil' ? KIND_COLOR[kind] : '#f4ecdb';
+      ctx.fillText(text, left, y);
     }
   }
 

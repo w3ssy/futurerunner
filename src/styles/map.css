@@ -361,8 +361,10 @@
   height: 0.6rem;
   border-radius: 50%;
 }
-.lmap-key--mil {
-  background: #b6e07a;
+.lmap-kind {
+  width: 0.75rem;
+  height: 0.75rem;
+  vertical-align: -0.08em;
 }
 .lmap-credit {
   position: absolute;

@@ -398,6 +398,9 @@ export interface TvPayload {
 
 // ── Luftraum (Live-Karte) ────────────────────────────────────────────────
 
+/** Wer fliegt: Polizei, Rettung (Luftrettung, Ambulanz), Militär, sonstige Behörde; alles Übrige gilt als zivil. */
+export type AircraftKind = 'police' | 'rescue' | 'military' | 'state' | 'civil';
+
 export interface Aircraft {
   /** ICAO-24-Bit-Adresse (hex). */
   id: string;
@@ -413,7 +416,9 @@ export interface Aircraft {
   /** Kurs in Grad (0 = Nord, im Uhrzeigersinn). */
   trackDeg: number;
   verticalMs: number;
-  military: boolean;
+  kind: AircraftKind;
+  /** Betreiber, soweit bekannt. */
+  operator: string | null;
   /** Notfall-Transpondercode, sonst null. */
   emergency: 'hijack' | 'radio' | 'emergency' | null;
   /** Zeitpunkt der Position. */

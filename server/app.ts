@@ -15,6 +15,7 @@ import { RhineService, RhineUnavailableError } from './rhine.js';
 import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
 import { HazardsService } from './hazards.js';
+import { AircraftRegistry } from './aircraftRegistry.js';
 import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
 import { createSocialService, type SocialService } from './social.js';
 import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
@@ -93,7 +94,19 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     ? new ControlCenterService({ ...config.controlCenter, fetchImpl: deps.fetchImpl, now, log: app.log })
     : null;
   const flights = config.flights.enabled ? new FlightsService({ ...config.flights, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
-  const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
+  const registry = config.airspace.enabled
+    ? new AircraftRegistry({
+        file: join(config.dataDir, 'aircraft-registry.json'),
+        url: config.airspace.listUrl,
+        refreshMs: 7 * 86_400_000,
+        retryAfterFailureMs: 3_600_000,
+        timeoutMs: 30_000,
+        fetchImpl: deps.fetchImpl,
+        now,
+        log: app.log,
+      })
+    : undefined;
+  const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, registry, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const hazards = config.hazards.enabled ? new HazardsService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const social = deps.socialService ?? createSocialService(
       config.socialDemoMode,

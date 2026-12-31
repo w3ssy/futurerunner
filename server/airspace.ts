@@ -1,15 +1,18 @@
 import type { Aircraft, AirspacePayload } from '../shared/types.js';
-
-export const AIRSPACE_SOURCE = 'adsb.lol';
+import type { AircraftRegistry } from './aircraftRegistry.js';
 
 export interface AirspaceOptions {
-  baseUrl: string;
+  /** Hauptquelle adsb.fi: 1 Abruf je Sekunde erlaubt, kein Tageslimit genannt. */
+  fiUrl: string;
+  /** Reserve adsb.lol: ohne Schlüssel nur 500 Abrufe am Tag. */
+  lolUrl: string;
   lat: number;
   lon: number;
   radiusNm: number;
   cacheTtlMs: number;
   retryAfterFailureMs: number;
   timeoutMs: number;
+  registry?: AircraftRegistry;
   fetchImpl?: typeof fetch;
   now?: () => number;
   log?: { info: (obj: object, msg: string) => void; warn: (obj: object, msg: string) => void };
@@ -29,7 +32,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 const EMERGENCY: Record<string, Aircraft['emergency']> = { '7500': 'hijack', '7600': 'radio', '7700': 'emergency' };
 
 /**
- * Antwort von adsb.lol (Format von readsb/ADSBexchange v2) auswerten.
+ * Antwort von adsb.fi oder adsb.lol (Format von readsb/ADSBexchange v2) auswerten.
  * Nur Luftfahrzeuge in der Luft mit frischer Position; Höhen in Fuß, Tempo in Knoten.
  */
 export function parseAircraft(input: unknown, now: number): Aircraft[] {
@@ -59,7 +62,8 @@ export function parseAircraft(input: unknown, now: number): Aircraft[] {
       speedMs: clamp((num(a.gs) ?? 0) * KNOT, 0, 800),
       trackDeg: (((num(a.track) ?? num(a.true_heading) ?? 0) % 360) + 360) % 360,
       verticalMs: clamp(((num(a.geom_rate) ?? num(a.baro_rate) ?? 0) * FT) / 60, -100, 100),
-      military: ((num(a.dbFlags) ?? 0) & 1) === 1,
+      kind: ((num(a.dbFlags) ?? 0) & 1) === 1 ? 'military' : 'civil',
+      operator: null,
       emergency: (typeof a.squawk === 'string' && EMERGENCY[a.squawk]) || null,
       at: new Date(now - Math.max(0, age) * 1000).toISOString(),
     });
@@ -67,67 +71,113 @@ export function parseAircraft(input: unknown, now: number): Aircraft[] {
   return [...out.values()];
 }
 
-/** Luftraum um Köln für die Live-Karte. Holt nur auf Anfrage und höchstens im Cache-Takt. */
+interface Source {
+  name: 'adsb.fi' | 'adsb.lol';
+  url: string;
+  /** Vorher nicht erneut fragen (Fehler, Abfragelimit oder Schonung des Kontingents). */
+  nextAt: number;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Pause, die das gemeldete Restkontingent bis zum Zurücksetzen reichen lässt.
+ * Bis zur Hälfte des Kontingents gilt der normale Takt, danach wird der Rest gleichmäßig verteilt.
+ */
+export function quotaPauseMs(headers: Headers): number {
+  const read = (name: string) => Number.parseInt(headers.get(name) ?? '', 10);
+  const [limit, remaining, resetS] = [read('x-ratelimit-limit'), read('x-ratelimit-remaining'), read('x-ratelimit-reset')];
+  if (![limit, remaining, resetS].every(Number.isFinite) || resetS < 0 || remaining > limit / 2) return 0;
+  return clamp((resetS * 1000) / Math.max(1, remaining), 0, DAY_MS);
+}
+
+/**
+ * Luftraum um Köln für die Live-Karte. Holt nur auf Anfrage und höchstens im Cache-Takt.
+ * Fällt die Hauptquelle aus, springt die Reserve ein, bis die Hauptquelle wieder antwortet.
+ */
 export class AirspaceService {
-  private last: { at: number; data: Aircraft[] } | null = null;
-  private lastFailure: { at: number; reason: string; retryMs: number } | null = null;
+  private last: { at: number; data: Aircraft[]; source: string } | null = null;
+  private failure: string | null = null;
   private inflight: Promise<void> | null = null;
+  private readonly sources: Source[];
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
 
   constructor(private readonly opts: AirspaceOptions) {
+    const { fiUrl, lolUrl, lat, lon, radiusNm } = opts;
+    this.sources = [
+      { name: 'adsb.fi', url: `${fiUrl}/lat/${lat}/lon/${lon}/dist/${radiusNm}`, nextAt: 0 },
+      { name: 'adsb.lol', url: `${lolUrl}/point/${lat}/${lon}/${radiusNm}`, nextAt: 0 },
+    ];
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.now = opts.now ?? Date.now;
   }
 
   async get(): Promise<AirspacePayload> {
-    const now = this.now();
-    const fresh = this.last !== null && now - this.last.at < this.opts.cacheTtlMs;
-    const coolingDown = this.lastFailure !== null && now - this.lastFailure.at < this.lastFailure.retryMs;
-    if (!fresh && !coolingDown) {
+    const fresh = this.last !== null && this.now() - this.last.at < this.opts.cacheTtlMs;
+    if (!fresh) {
       this.inflight ??= this.refresh().finally(() => {
         this.inflight = null;
       });
       await this.inflight;
     }
-    if (!this.last) throw new AirspaceUnavailableError(this.lastFailure?.reason ?? 'Luftraumdaten nicht erreichbar');
-    const { lat, lon, radiusNm } = this.opts;
+    if (!this.last) throw new AirspaceUnavailableError(this.failure ?? 'Luftraumdaten nicht erreichbar');
+    const { lat, lon, radiusNm, registry } = this.opts;
+    void registry?.refreshIfDue();
+    // Die geschonte Reserve liefert seltener; ältere Positionen dann als veraltet kennzeichnen
+    const old = this.now() - this.last.at > MAX_POSITION_AGE_S * 1000;
+    const staleReason = this.failure ?? (old ? 'Reservequelle wird seltener abgefragt' : null);
     return {
-      source: AIRSPACE_SOURCE,
+      source: this.last.source,
       center: { lat, lon, radiusKm: Math.round(radiusNm * 1.852) },
-      aircraft: this.last.data,
+      aircraft: registry ? this.last.data.map((a) => registry.classify(a)) : this.last.data,
       fetchedAt: new Date(this.last.at).toISOString(),
-      stale: this.lastFailure !== null,
-      staleReason: this.lastFailure?.reason ?? null,
+      stale: staleReason !== null,
+      staleReason,
     };
   }
 
   private async refresh(): Promise<void> {
-    const { baseUrl, lat, lon, radiusNm, timeoutMs, retryAfterFailureMs, log } = this.opts;
-    log?.info({ provider: 'adsb.lol', requests: 1 }, 'Externer Abruf');
+    for (const source of this.sources) {
+      if (this.now() < source.nextAt) continue;
+      const failure = await this.fetchFrom(source);
+      if (!failure) {
+        this.failure = null;
+        return;
+      }
+      this.failure = failure;
+    }
+  }
+
+  /** Liefert den Grund, wenn der Abruf scheitert. */
+  private async fetchFrom(source: Source): Promise<string | null> {
+    const { timeoutMs, retryAfterFailureMs, log } = this.opts;
+    const provider = source.name;
+    log?.info({ provider, requests: 1 }, 'Externer Abruf');
     try {
-      const res = await this.fetchImpl(`${baseUrl}/point/${lat}/${lon}/${radiusNm}`, {
+      const res = await this.fetchImpl(source.url, {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (res.status === 429) {
         const wait = Number(res.headers.get('retry-after'));
-        const retryMs = clamp(Number.isFinite(wait) ? wait * 1000 : 0, 60_000, 3_600_000);
-        this.lastFailure = { at: this.now(), reason: 'adsb.lol bremst die Abfragen', retryMs };
-        log?.warn({ provider: 'adsb.lol', retryMs }, 'Abfragelimit erreicht');
-        return;
+        const retryMs = clamp(Number.isFinite(wait) ? wait * 1000 : 0, 60_000, DAY_MS);
+        source.nextAt = this.now() + retryMs;
+        log?.warn({ provider, retryMs }, 'Abfragelimit erreicht');
+        return `${provider} bremst die Abfragen`;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const body: unknown = await res.json();
       if (!Array.isArray((body as { ac?: unknown } | null)?.ac)) throw new Error('Unerwartetes Format');
       const at = this.now();
-      this.last = { at, data: parseAircraft(body, at) };
-      this.lastFailure = null;
+      this.last = { at, data: parseAircraft(body, at), source: provider };
+      source.nextAt = at + quotaPauseMs(res.headers);
+      return null;
     } catch (err) {
       const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      const reason = timedOut ? 'Zeitüberschreitung bei adsb.lol' : 'Luftraumdaten nicht erreichbar';
-      this.lastFailure = { at: this.now(), reason, retryMs: retryAfterFailureMs };
-      log?.warn({ provider: 'adsb.lol', err: String(err) }, 'Luftraum-Abruf fehlgeschlagen');
+      source.nextAt = this.now() + retryAfterFailureMs;
+      log?.warn({ provider, err: String(err) }, 'Luftraum-Abruf fehlgeschlagen');
+      return timedOut ? `Zeitüberschreitung bei ${provider}` : 'Luftraumdaten nicht erreichbar';
     }
   }
 }

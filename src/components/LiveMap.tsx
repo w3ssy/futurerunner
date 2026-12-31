@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { Aircraft, AirspacePayload, CivilWarning, HazardsPayload, HazardSource } from '../../shared/types';
+import type { Aircraft, AircraftKind, AirspacePayload, CivilWarning, HazardsPayload, HazardSource } from '../../shared/types';
 import { api } from '../api';
 import { compass, count, formatTime, relativeAge } from '../format';
 import { usePolling } from '../hooks';
 import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
 import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
 import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarnings, hazardPoints, hitCivil, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
+import { KIND_COLOR, KIND_LABEL, KIND_PATH, KINDS } from '../map/kinds';
 import { civilNear, LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers, type NearWarning } from '../map/layers';
 import type { PanelState } from '../panels';
 import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
@@ -340,7 +341,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             <WarningIcon /> {problem}
           </p>
         ) : null}
-        {expanded ? null : <p className="lmap-credit">© OpenStreetMap · adsb.lol · DWD · BBK</p>}
+        {expanded ? null : <p className="lmap-credit">© OpenStreetMap · {data?.source ?? 'adsb.fi'} · DWD · BBK</p>}
       </div>
 
       {expanded ? (
@@ -398,7 +399,9 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                   {list.slice(0, LIST_LENGTH).map(({ a, km }) => (
                     <li key={a.id}>
                       <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
-                        <span className="lmap-row-name">{aircraftName(a)}</span>
+                        <span className="lmap-row-name">
+                          <KindIcon kind={a.kind} title /> {aircraftName(a)}
+                        </span>
                         <span className="lmap-dim">{a.type ?? ''}</span>
                         <span className="lmap-row-km">{km.toFixed(0)} km</span>
                       </button>
@@ -409,21 +412,31 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             ) : null}
           </div>
           {layers.flights ? (
-            <ul className="lmap-legend" aria-label="Flughöhe nach Farbe">
+            <ul className="lmap-legend" aria-label="Zeichenerklärung: Flughöhe und Art">
               {(Object.keys(BAND_LABEL) as AltitudeBand[]).map((b) => (
                 <li key={b}>
                   <span className="lmap-key" style={{ background: BAND_COLOR[b] }} /> {BAND_LABEL[b]}
                 </li>
               ))}
-              <li>
-                <span className="lmap-key lmap-key--mil" /> Militär
-              </li>
+              {KINDS.map((k) => (
+                <li key={k}>
+                  <KindIcon kind={k} /> {KIND_LABEL[k]}
+                </li>
+              ))}
             </ul>
           ) : null}
           <p className="lmap-credit">
             Flugdaten{' '}
+            <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">
+              adsb.fi
+            </a>
+            , Reserve{' '}
             <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">
               adsb.lol
+            </a>
+            ,{' '}
+            <a href="https://github.com/sdr-enthusiasts/plane-alert-db" target="_blank" rel="noopener noreferrer">
+              plane-alert-db
             </a>{' '}
             (ODbL) · DWD · BBK (NINA) · EMSC · BfS · Karte{' '}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
@@ -553,6 +566,16 @@ function PointDetails({ point, onClose }: { point: HazardPoint; onClose: () => v
   );
 }
 
+/** Zeichen für Polizei, Rettung, Militär usw.; mit title auch für Screenreader. */
+function KindIcon({ kind, title = false }: { kind: AircraftKind; title?: boolean }) {
+  return (
+    <svg className="lmap-kind" viewBox="0 0 12 12" {...(title ? { role: 'img' } : { 'aria-hidden': true })}>
+      {title ? <title>{KIND_LABEL[kind]}</title> : null}
+      <path d={KIND_PATH[kind]} fill={KIND_COLOR[kind]} fillRule="evenodd" />
+    </svg>
+  );
+}
+
 function Details({ a, km, onClose }: { a: Aircraft; km: number; onClose: () => void }) {
   const climb = a.verticalMs > 1.5 ? '↗ steigt' : a.verticalMs < -1.5 ? '↘ sinkt' : '→ hält Höhe';
   return (
@@ -564,7 +587,10 @@ function Details({ a, km, onClose }: { a: Aircraft; km: number; onClose: () => v
       <p className="lmap-dim">
         {typeName(a.type)}
         {a.registration ? ` · ${a.registration}` : ''}
-        {a.military ? ' · Militär' : ''}
+      </p>
+      <p>
+        <KindIcon kind={a.kind} /> <strong style={{ color: KIND_COLOR[a.kind] }}>{KIND_LABEL[a.kind]}</strong>
+        {a.operator ? <span className="lmap-dim"> {a.operator}</span> : null}
       </p>
       <dl>
         <div>

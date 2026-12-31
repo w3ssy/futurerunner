@@ -57,13 +57,16 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
-  /** Luftraum für die Live-Karte (adsb.lol). */
+  /** Luftraum für die Live-Karte (adsb.fi, Reserve adsb.lol). */
   airspace: {
     enabled: boolean;
-    baseUrl: string;
+    fiUrl: string;
+    lolUrl: string;
     lat: number;
     lon: number;
     radiusNm: number;
+    /** Liste der Polizei-, Rettungs- und Militärmaschinen (plane-alert-db). */
+    listUrl: string;
     cacheTtlMs: number;
     retryAfterFailureMs: number;
     timeoutMs: number;
@@ -244,11 +247,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     },
     airspace: {
       enabled: bool(env.AIRSPACE_ENABLED, true),
-      baseUrl: (env.ADSB_API_URL?.trim() || 'https://api.adsb.lol/v2').replace(/\/+$/, ''),
+      fiUrl: (env.ADSBFI_API_URL?.trim() || 'https://opendata.adsb.fi/api/v3').replace(/\/+$/, ''),
+      lolUrl: (env.ADSB_API_URL?.trim() || 'https://api.adsb.lol/v2').replace(/\/+$/, ''),
       lat: 50.9375,
       lon: 6.9736,
       // ca. 185 km – so weit reicht auch die Kartengrundlage
       radiusNm: 100,
+      listUrl: env.AIRCRAFT_LIST_URL?.trim() || 'https://raw.githubusercontent.com/sdr-enthusiasts/plane-alert-db/main/plane-alert-db.csv',
       cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 10, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
       retryAfterFailureMs: num(env.AIRSPACE_RETRY_SECONDS, 60, problems, 'AIRSPACE_RETRY_SECONDS', 30) * 1000,
       timeoutMs: num(env.AIRSPACE_TIMEOUT_SECONDS, 10, problems, 'AIRSPACE_TIMEOUT_SECONDS', 1) * 1000,
