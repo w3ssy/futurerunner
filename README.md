@@ -105,6 +105,8 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 
 - Uhr, Wetter, Rhein, Lagekarte, Köln Live, Vorschau und Control Center teilen sich Rahmen und Titelzeile ([src/components/ScenePanel.tsx](src/components/ScenePanel.tsx), [src/styles/panels.css](src/styles/panels.css)).
 - Ein Klick auf die Titelzeile klappt ein Feld auf oder zu. Eingeklappt steht dort das Wichtigste, z. B. „6° Klar“, der Pegel oder ein fast voller Speicher. Der Zustand bleibt im Browser gespeichert.
+- **Verschieben:** Feld an der Titelzeile ziehen. Es rastet in einem unsichtbaren Raster (48 × 32) und an Nachbarkanten ein, verdeckte Felder weichen aus oder tauschen den Platz. `Esc` bricht ab. Mit der Tastatur: Pfeil des Felds fokussieren, dann `Umschalt` + Pfeiltasten. „Anordnung zurücksetzen“ oben rechts stellt den Standard wieder her.
+- Die Anordnung steht ein Jahr lang im Cookie `fr-layout`, also je Browser. Gespeichert sind Anteile statt Pixel, sie passt sich deshalb der Fenstergröße an ([src/arrange.ts](src/arrange.ts), [src/useArrange.ts](src/useArrange.ts)). Unter 781 px Breite gilt immer die feste Reihenfolge.
 
 ## Lagekarte
 

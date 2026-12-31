@@ -281,6 +281,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     <section
       ref={rootRef}
       className={expanded ? 'lmap' : 'lmap spanel'}
+      data-panel={panel.id}
       data-expanded={expanded}
       data-open={expanded || panel.open}
       aria-labelledby="lmap-title"

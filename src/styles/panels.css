@@ -54,6 +54,10 @@
 .ticker .spanel-head::after {
   opacity: 0;
 }
+.spanel-head {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .spanel-title {
   flex: none;
   font-family: var(--f-display);
@@ -209,7 +213,82 @@
   gap: 0.4rem;
 }
 
+/* ── Eigene Anordnung (useArrange.ts) ──
+   Die Felder verlassen ihre Spalten und stehen frei. Ort und Breite kommen als
+   Variablen, damit sie für die groß geöffnete Karte (ohne .spanel) nicht gelten. */
+.viewport[data-free] :is(.side, .viewport-base, .base-feeds) {
+  display: contents;
+}
+.viewport[data-free] .spanel[data-panel] {
+  position: absolute;
+  top: var(--py);
+  left: var(--px);
+  grid-area: auto;
+  place-self: start;
+  width: var(--pw);
+  margin: 0;
+}
+/* Ersatz für die Spalte, auf die sich die Größen in cqi beziehen */
+.viewport[data-free] .side > .spanel {
+  container-type: inline-size;
+}
+.arrange-ghost {
+  position: absolute;
+  background: rgba(255, 154, 46, 0.12);
+  border: 1px dashed rgba(255, 171, 85, 0.8);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.arrange-reset {
+  position: absolute;
+  top: 0;
+  right: var(--view-pad);
+  height: var(--view-pad);
+  padding: 0 0.4rem;
+  border: 0;
+  background: none;
+  font-size: min(0.8rem, calc(var(--view-pad) - 2px));
+  line-height: 1;
+  color: var(--scene-ink-dim);
+  text-shadow: 0 1px 3px #000;
+  cursor: pointer;
+}
+.arrange-reset:hover {
+  color: #ffc98f;
+}
+.arrange-reset:focus-visible {
+  outline: 2px solid #ffd27a;
+  outline-offset: -2px;
+}
+/* Ohne feste Fensterhöhe (unter 1101px) gaben bisher die Felder die Höhe vor */
+@media (min-width: 781px) and (max-width: 1100px) {
+  .viewport[data-free] {
+    min-height: 43rem;
+  }
+}
+@media (min-width: 781px) {
+  /* Ziehen mit dem Finger verschiebt das Feld statt der Seite */
+  .spanel-head {
+    touch-action: none;
+  }
+  .viewport[data-dragging] * {
+    cursor: grabbing !important;
+  }
+  .viewport[data-dragging] .spanel[data-panel] {
+    transition: top 0.2s var(--ease), left 0.2s var(--ease);
+  }
+  .viewport[data-dragging] .spanel[data-dragged] {
+    z-index: 1;
+    border-color: #ffab55;
+    opacity: 0.88;
+    transition: none;
+  }
+}
 @media (max-width: 780px) {
+  .arrange-reset {
+    display: none;
+  }
+
   .side {
     --clock-h: min(22cqi, 6rem);
 
@@ -221,7 +300,8 @@
 @media (prefers-reduced-motion: reduce) {
   .spanel-fold,
   .spanel-toggle svg,
-  .spanel-head::after {
+  .spanel-head::after,
+  .viewport[data-dragging] .spanel[data-panel] {
     transition: none;
   }
 }

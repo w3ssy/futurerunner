@@ -48,7 +48,7 @@ export function KoelnTicker({ data, error, now, panel }: Props) {
   const led: LedState = data ? (data.stale ? 'stale' : 'live') : error ? 'error' : 'wait';
 
   return (
-    <section className="spanel ticker" data-open={panel.open} aria-labelledby="ticker-title" data-paused={paused || undefined}>
+    <section className="spanel ticker" data-panel={panel.id} data-open={panel.open} aria-labelledby="ticker-title" data-paused={paused || undefined}>
       <PanelHead
         id="ticker-title"
         name="Köln Live"

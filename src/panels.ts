@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 export const PANELS = ['clock', 'weather', 'rhine', 'map', 'ticker', 'forecast', 'control'] as const;
 export type PanelId = (typeof PANELS)[number];
 export interface PanelState {
+  id: PanelId;
   open: boolean;
   onToggle: () => void;
 }
@@ -32,5 +33,5 @@ export function usePanels(): (id: PanelId) => PanelState {
       return next;
     });
   }, []);
-  return (id) => ({ open: !closed.has(id), onToggle: () => toggle(id) });
+  return (id) => ({ id, open: !closed.has(id), onToggle: () => toggle(id) });
 }

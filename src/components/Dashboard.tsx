@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
 import { usePanels } from '../panels';
+import { useArrange } from '../useArrange';
 import { berlinToday, formatTime } from '../format';
 import { sceneWeather, timeOfDay } from '../scene';
 import { CityBackdrop } from './CityBackdrop';
@@ -60,6 +61,8 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const mainRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
+  // Das Rhein-Feld erscheint erst mit Daten oder Fehler
+  const arrange = useArrange(viewportRef, Boolean(rhine.data || rhine.error));
 
   // Höhe der unteren Felder für die mobile Lage des Stadtbilds (scene.css)
   useEffect(() => {
@@ -174,6 +177,12 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             rhine={{ data: rhine.data, error: rhine.error }}
             panel={panel}
           />
+          {arrange.custom ? (
+            <button type="button" className="arrange-reset" onClick={arrange.reset}>
+              Anordnung zurücksetzen
+            </button>
+          ) : null}
+          <div className="arrange-ghost" aria-hidden="true" hidden />
           <LiveMap panel={panel('map')} expanded={mapExpanded} onExpandedChange={setMapExpanded} onExpired={onExpired} />
           {/* Untere Zone: links Köln-Ticker über der Vorschau, rechts das Control Center (je 50 %) */}
           <div ref={baseRef} className="viewport-base">
