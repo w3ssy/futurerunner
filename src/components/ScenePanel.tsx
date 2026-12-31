@@ -14,7 +14,8 @@ interface HeadProps {
   level?: 1 | 2;
 }
 
-/** Titelzeile aller Felder im Stadtfenster; ein Klick irgendwo darauf klappt das Feld auf oder zu, Ziehen verschiebt es (useArrange.ts). */
+/** Titelzeile aller Felder im Stadtfenster; ein Klick irgendwo darauf klappt das Feld auf oder zu.
+    Bei entsperrtem Layout verschiebt Ziehen das Feld (useArrange.ts). */
 export function PanelHead({ id, title, name, panel, meta, actions, level = 2 }: HeadProps) {
   const Heading = level === 1 ? 'h1' : 'h2';
   return (
@@ -29,8 +30,8 @@ export function PanelHead({ id, title, name, panel, meta, actions, level = 2 }: 
         className="spanel-toggle"
         aria-expanded={panel.open}
         aria-label={`${name} ${panel.open ? 'einklappen' : 'ausklappen'}`}
-        aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
-        title={`${panel.open ? 'Einklappen' : 'Ausklappen'} · Ziehen zum Verschieben`}
+        aria-keyshortcuts={panel.movable ? 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' : undefined}
+        title={`${panel.open ? 'Einklappen' : 'Ausklappen'}${panel.movable ? ' · Ziehen zum Verschieben' : ''}`}
         onClick={panel.onToggle}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">

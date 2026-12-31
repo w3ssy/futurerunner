@@ -13,7 +13,8 @@ const save = (plan: Arrangement | null) => {
 };
 
 /**
- * Felder im Stadtfenster an der Titelzeile verschieben (oder Umschalt + Pfeiltasten).
+ * Felder im Stadtfenster an der Titelzeile verschieben (oder Umschalt + Pfeiltasten),
+ * solange das Stadtfenster `data-editing` trägt.
  * Ohne eigene Anordnung gilt das normale CSS-Layout. Mit eigener schreibt der Hook Ort und
  * Breite als CSS-Variablen direkt an die Felder, ohne React bei jeder Bewegung neu zu zeichnen.
  * `revision` ändert sich, wenn ein Feld hinzukommt oder verschwindet.
@@ -33,6 +34,7 @@ export function useArrange(viewportRef: RefObject<HTMLDivElement | null>, revisi
     let rects: Rects = {};
     let stopDrag: ((commit: boolean) => void) | null = null;
 
+    const unlocked = () => wide.matches && viewport.hasAttribute('data-editing');
     const panels = () =>
       [...viewport.querySelectorAll<HTMLElement>('[data-panel]')].map((el) => [el.dataset.panel as PanelId, el] as const);
     const metrics = () => {
@@ -135,7 +137,7 @@ export function useArrange(viewportRef: RefObject<HTMLDivElement | null>, revisi
       const target = down.target as Element;
       const head = target.closest<HTMLElement>('.spanel-head');
       const el = head?.closest<HTMLElement>('[data-panel]');
-      if (!head || !el || release || down.button !== 0 || !down.isPrimary || !wide.matches) return;
+      if (!head || !el || release || down.button !== 0 || !down.isPrimary || !unlocked()) return;
       if (target.closest('button:not(.spanel-toggle)')) return;
       let drag: ((e: PointerEvent) => void) | null = null;
       const onMove = (e: PointerEvent) => {
@@ -185,7 +187,7 @@ export function useArrange(viewportRef: RefObject<HTMLDivElement | null>, revisi
     const onKeyDown = (e: KeyboardEvent) => {
       const dir = ARROWS[e.key];
       const el = (e.target as Element).closest('.spanel-toggle')?.closest<HTMLElement>('[data-panel]');
-      if (!dir || !el || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || stopDrag || !wide.matches) return;
+      if (!dir || !el || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || stopDrag || !unlocked()) return;
       e.preventDefault();
       const id = el.dataset.panel as PanelId;
       const before = planRef.current;

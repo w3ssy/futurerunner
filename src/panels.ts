@@ -6,13 +6,15 @@ export type PanelId = (typeof PANELS)[number];
 export interface PanelState {
   id: PanelId;
   open: boolean;
+  /** Layout entsperrt: Das Feld lässt sich verschieben. */
+  movable: boolean;
   onToggle: () => void;
 }
 
 const KEY = 'fr-panels-closed';
 
 /** Merkt sich im Browser, welche Felder eingeklappt sind. */
-export function usePanels(): (id: PanelId) => PanelState {
+export function usePanels(movable: boolean): (id: PanelId) => PanelState {
   const [closed, setClosed] = useState<ReadonlySet<PanelId>>(() => {
     try {
       const saved = (localStorage.getItem(KEY) ?? '').split(',');
@@ -33,5 +35,5 @@ export function usePanels(): (id: PanelId) => PanelState {
       return next;
     });
   }, []);
-  return (id) => ({ id, open: !closed.has(id), onToggle: () => toggle(id) });
+  return (id) => ({ id, movable, open: !closed.has(id), onToggle: () => toggle(id) });
 }

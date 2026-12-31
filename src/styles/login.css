@@ -14,15 +14,12 @@
   width: min(100%, 26rem);
   margin-left: clamp(0rem, 9vw, 9rem);
   padding: var(--s-6) var(--s-6) var(--s-5);
-  background: var(--c-surface);
+  background: rgba(6, 26, 31, 0.92);
+  backdrop-filter: blur(6px);
   color: var(--c-ink);
   border-top: 3px solid var(--c-amber);
   clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
-}
-:root[data-theme='night'] .login-panel {
-  background: rgba(6, 26, 31, 0.92);
-  backdrop-filter: blur(6px);
 }
 .login-panel::after {
   content: '';

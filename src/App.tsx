@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, UnauthorizedError } from './api';
-import { useTheme } from './hooks';
 import { Dashboard } from './components/Dashboard';
 import { Login } from './components/Login';
 
@@ -8,7 +7,6 @@ type Phase = { kind: 'checking' } | { kind: 'anon'; notice: string | null } | { 
 
 export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
-  const [theme, toggleTheme] = useTheme();
 
   useEffect(() => {
     api
@@ -32,7 +30,5 @@ export function App() {
   if (phase.kind === 'anon') {
     return <Login notice={phase.notice} onSuccess={(s) => setPhase({ kind: 'authed', expiresAt: s.expiresAt })} />;
   }
-  return (
-    <Dashboard expiresAt={phase.expiresAt} theme={theme} onToggleTheme={toggleTheme} onExpired={onExpired} onLoggedOut={onLoggedOut} />
-  );
+  return <Dashboard expiresAt={phase.expiresAt} onExpired={onExpired} onLoggedOut={onLoggedOut} />;
 }

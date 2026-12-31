@@ -68,24 +68,3 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number, onUnau
 
   return { data, error, loading, refresh: () => void run() };
 }
-
-export type Theme = 'night' | 'day';
-
-export function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      return localStorage.getItem('fr-theme') === 'day' ? 'day' : 'night';
-    } catch {
-      return 'night';
-    }
-  });
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('fr-theme', theme);
-    } catch {
-      /* Speicher nicht verfügbar – Thema gilt nur für diese Sitzung */
-    }
-  }, [theme]);
-  return [theme, () => setTheme((t) => (t === 'night' ? 'day' : 'night'))];
-}

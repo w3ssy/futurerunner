@@ -7,7 +7,7 @@
   /* Grafikpaket: 9-Slice-Rahmen und dunkle Metallfläche dahinter */
   --frame: url('../assets/design/panel-frame.webp');
   --surface: #111c22 url('../assets/design/chassis-surface.webp') center / 420px auto;
-  --scene-amber: #ffab55; /* Orange auf der immer dunklen Szene – auch im Tagmodus */
+  --scene-amber: #ffab55; /* Orange auf der Szene */
   --scene-ice: #cfeef8;
   --metal:
     linear-gradient(180deg, color-mix(in srgb, var(--c-metal-hi) 70%, transparent), transparent 18%),
@@ -1812,7 +1812,7 @@
 }
 
 /* Kopfleiste mit Schienengrafik: „Abmelden“ sitzt allein auf dem Endpanel
-   (Bild x 1600–2130), Sitzung und Tagmodus stehen links vor der schrägen Fuge
+   (Bild x 1600–2130), Sitzung und Layout-Schalter stehen links vor der schrägen Fuge
    (Bild x 1520–1600) – so liegt kein Text auf Fuge oder Schrauben. Die Fuge
    übernimmt die Rolle des Trennstrichs. Maße als Vielfache von --bar-h (Bild 124 px hoch). */
 @media (min-width: 1001px) {

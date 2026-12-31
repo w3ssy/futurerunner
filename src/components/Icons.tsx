@@ -157,15 +157,12 @@ export function KeyIcon(props: IconProps) {
   );
 }
 
-export function SunMoonIcon({ mode, ...props }: IconProps & { mode: 'day' | 'night' }) {
-  return mode === 'day' ? (
+export function LockIcon({ open, ...props }: IconProps & { open: boolean }) {
+  return (
     <Svg {...props}>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
-    </Svg>
-  ) : (
-    <Svg {...props}>
-      <path d="M15.5 3.8A8.3 8.3 0 1 0 20.2 15a6.6 6.6 0 0 1-4.7-11.2Z" />
+      <rect x="5" y="11" width="14" height="9.5" rx="1.5" />
+      <path d={open ? 'M8 11V7.5a4 4 0 0 1 7.6-1.7' : 'M8 11V7.5a4 4 0 0 1 8 0V11'} />
+      <path d="M12 14.5v2.5" />
     </Svg>
   );
 }

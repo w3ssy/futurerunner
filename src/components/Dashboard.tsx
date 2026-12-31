@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { usePolling, useNow, type Theme } from '../hooks';
+import { usePolling, useNow } from '../hooks';
 import { usePanels } from '../panels';
 import { useArrange } from '../useArrange';
 import { berlinToday, formatTime } from '../format';
@@ -14,15 +14,13 @@ import { ControlCenter } from './ControlCenter';
 import { LiveMap } from './LiveMap';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
-import { KeyIcon, PowerIcon, SunMoonIcon } from './Icons';
+import { KeyIcon, LockIcon, PowerIcon } from './Icons';
 import { PasswordDialog } from './PasswordDialog';
 import { MetricHistory, type MetricRef } from './MetricHistory';
 import markImg from '../assets/design/futurerunner-mark.svg';
 
 interface Props {
   expiresAt: string;
-  theme: Theme;
-  onToggleTheme: () => void;
   onExpired: () => void;
   onLoggedOut: () => void;
 }
@@ -42,7 +40,7 @@ const CONTROL_INTERVAL = 5 * 60_000;
 /** Flugzeuge für die 3D-Szene; der Server holt nur im eigenen Takt (ohne Konto alle 4 min). */
 const FLIGHTS_INTERVAL = 60_000;
 
-export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLoggedOut }: Props) {
+export function Dashboard({ expiresAt, onExpired, onLoggedOut }: Props) {
   const now = useNow(1000);
   const weather = usePolling(api.weather, WEATHER_INTERVAL, onExpired);
   const news = usePolling(api.news, NEWS_INTERVAL, onExpired);
@@ -55,7 +53,9 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [history, setHistory] = useState<MetricRef | null>(null);
-  const panel = usePanels();
+  /** Layout entsperrt: Felder lassen sich verschieben. Nach dem Laden immer gesperrt. */
+  const [editing, setEditing] = useState(false);
+  const panel = usePanels(editing);
   const [mapExpanded, setMapExpanded] = useState(false);
   const closeHistory = useCallback(() => setHistory(null), []);
   const mainRef = useRef<HTMLElement>(null);
@@ -128,11 +128,18 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
         </p>
         <div className="bar-actions">
           <p className="bar-session">Sitzung bis {formatTime(expiresAt)}</p>
-          <button type="button" className="bar-btn" onClick={onToggleTheme} aria-pressed={theme === 'day'}>
-            <SunMoonIcon mode="day" />
-            <span>Tagmodus</span>
+          <button
+            type="button"
+            className="bar-btn bar-layout"
+            onClick={() => setEditing((v) => !v)}
+            aria-pressed={editing}
+            aria-label="Layout anpassen"
+            title={editing ? 'Layout sperren' : 'Layout entsperren und Felder verschieben'}
+          >
+            <LockIcon open={editing} />
+            <span>Layout</span>
             <span className="switch" aria-hidden="true">
-              <span className="switch-text">{theme === 'day' ? 'An' : 'Aus'}</span>
+              <span className="switch-text">{editing ? 'An' : 'Aus'}</span>
             </span>
           </button>
           <span className="bar-sep" aria-hidden="true" />
@@ -149,7 +156,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       </header>
 
       <main id="main" ref={mainRef} className="deck">
-        <div ref={viewportRef} className="viewport">
+        <div ref={viewportRef} className="viewport" data-editing={editing || undefined}>
           <div className="viewport-scene" aria-hidden="true">
             <CityBackdrop
               time={sceneTime}
@@ -177,7 +184,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             rhine={{ data: rhine.data, error: rhine.error }}
             panel={panel}
           />
-          {arrange.custom ? (
+          {editing && arrange.custom ? (
             <button type="button" className="arrange-reset" onClick={arrange.reset}>
               Anordnung zurücksetzen
             </button>

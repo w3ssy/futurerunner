@@ -1,7 +1,7 @@
 /* ── Felder im Stadtfenster ────────────────────────────────────────────────
    Uhr, Wetter, Rhein, Lagekarte, Köln Live, Vorschau und Control Center
    teilen sich Rahmen, Titelzeile und Einklappen. Der Grund ist getöntes Glas,
-   das Stadtbild scheint durch; die Farben sind in beiden Modi dieselben. */
+   das Stadtbild scheint durch; die Farben kommen von der Szene. */
 
 .spanel {
   --c-ink: var(--scene-ink);
@@ -267,9 +267,16 @@
   }
 }
 @media (min-width: 781px) {
-  /* Ziehen mit dem Finger verschiebt das Feld statt der Seite */
-  .spanel-head {
+  /* Entsperrt: Rahmen und Zeiger zeigen, dass sich die Felder bewegen lassen */
+  .viewport[data-editing] .spanel {
+    border: 1px dashed rgba(255, 171, 85, 0.65);
+  }
+  .viewport[data-editing] .spanel-head {
+    /* Ziehen mit dem Finger verschiebt das Feld statt der Seite */
     touch-action: none;
+  }
+  .viewport[data-editing] .spanel-toggle {
+    cursor: grab;
   }
   .viewport[data-dragging] * {
     cursor: grabbing !important;
@@ -285,7 +292,10 @@
   }
 }
 @media (max-width: 780px) {
-  .arrange-reset {
+  /* Hier stehen die Felder fest untereinander */
+  .arrange-reset,
+  .bar-layout,
+  .bar-layout + .bar-sep {
     display: none;
   }
 
