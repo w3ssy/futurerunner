@@ -1,0 +1,227 @@
+/* ── Felder im Stadtfenster ────────────────────────────────────────────────
+   Uhr, Wetter, Rhein, Lagekarte, Köln Live, Vorschau und Control Center
+   teilen sich Rahmen, Titelzeile und Einklappen. Der Grund ist getöntes Glas,
+   das Stadtbild scheint durch; die Farben sind in beiden Modi dieselben. */
+
+.spanel {
+  --c-ink: var(--scene-ink);
+  --c-ink-dim: var(--scene-ink-dim);
+  --c-ink-faint: var(--scene-ink-faint);
+  --c-rule: rgba(242, 234, 216, 0.14);
+  --c-rule-strong: rgba(242, 234, 216, 0.3);
+  --c-amber: #ff9a2e;
+  --c-amber-ink: #ffab55;
+  --c-amber-glow: rgba(255, 154, 46, 0.3);
+  --c-ok: #8be0bd;
+  --c-error: #ff8f73;
+  --glass-a: 0.42;
+
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--scene-ink);
+  background: rgba(6, 12, 17, var(--glass-a));
+  border: 1px solid rgba(160, 190, 205, 0.24);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  -webkit-backdrop-filter: blur(5px) saturate(1.15);
+  backdrop-filter: blur(5px) saturate(1.15);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+/* Helle Szenen (Morgen, Tag): dichteres Glas, sonst wird die Schrift blass */
+.viewport:has(.city:is([data-time='tag'], [data-time='morgen'])) .spanel {
+  --glass-a: 0.58;
+}
+
+.spanel-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.1rem;
+  padding: 0 0.35rem 0 0.8rem;
+}
+/* Orange Linie unter der Titelzeile, solange das Feld offen ist */
+.spanel-head::after {
+  content: '';
+  position: absolute;
+  inset: auto 0.8rem 0;
+  height: 1px;
+  background: linear-gradient(90deg, #ff9a2e, rgba(255, 154, 46, 0.15));
+  transition: opacity 0.25s var(--ease);
+}
+.spanel[data-open='false'] .spanel-head::after,
+.ticker .spanel-head::after {
+  opacity: 0;
+}
+.spanel-title {
+  flex: none;
+  font-family: var(--f-display);
+  font-size: 0.78rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--scene-ink);
+}
+/* Überschrift erhält nach dem Login nur programmatisch Fokus (tabindex=-1) */
+.spanel-title:focus,
+.spanel-title:focus-visible {
+  outline: none;
+}
+.spanel-meta {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  /* safe: Reicht der Platz nicht, wird hinten gekürzt statt vorne */
+  justify-content: safe flex-end;
+  gap: 0.6rem;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--scene-ink-dim);
+}
+.spanel-meta strong {
+  font-weight: 600;
+  color: var(--scene-ink);
+}
+.spanel-warn {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  color: #ffc14d;
+}
+.spanel-toggle,
+.spanel-action {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--scene-ink-faint);
+  cursor: pointer;
+}
+.spanel-action {
+  position: relative;
+  z-index: 1;
+  margin-right: -0.5rem;
+  color: #ffab55;
+}
+.spanel-toggle svg,
+.spanel-action svg {
+  width: 1rem;
+  height: 1rem;
+}
+.spanel-toggle svg {
+  transition: rotate 0.25s var(--ease);
+}
+.spanel[data-open='false'] .spanel-toggle svg {
+  rotate: 180deg;
+}
+/* Die ganze Titelzeile gehört zur Schaltfläche */
+.spanel-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.spanel-head:hover .spanel-toggle,
+.spanel-action:hover {
+  color: #ffc98f;
+  background: rgba(255, 154, 46, 0.16);
+}
+.spanel-toggle:focus-visible,
+.spanel-action:focus-visible {
+  outline: 2px solid #ffd27a;
+  outline-offset: -2px;
+}
+
+.spanel-fold {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  transition: grid-template-rows 0.25s var(--ease), visibility 0.25s;
+}
+.spanel[data-open='false'] .spanel-fold {
+  grid-template-rows: minmax(0, 0fr);
+  visibility: hidden;
+}
+.spanel-body {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 0.8rem;
+}
+/* Innenabstand über Pseudo-Elemente: echtes padding bliebe eingeklappt stehen */
+.spanel-body::before,
+.spanel-body::after {
+  content: '';
+  display: block;
+  height: 0.55rem;
+}
+
+/* ── Linke Spalte ── */
+.side {
+  --clock-h: min(28cqi, 10vh);
+
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  max-height: calc(100% - var(--view-pad) * 2);
+  margin: var(--view-pad) 0 var(--view-pad) var(--view-pad);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.side > .spanel {
+  flex: none;
+}
+.rhine-level[data-state='high'],
+.rhine-level[data-state='low'] {
+  color: #ffab55;
+}
+
+/* ── Untere Zone ── */
+.ticker .spanel-meta,
+.ticker-pause {
+  /* über der Klickfläche der Titelzeile, damit Links und Pause bedienbar bleiben */
+  position: relative;
+  z-index: 1;
+}
+.ticker .spanel-meta {
+  align-self: stretch;
+  align-items: center;
+}
+.ticker[data-open='false'] .spanel-meta {
+  pointer-events: none;
+}
+.ticker .spanel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+@media (max-width: 780px) {
+  .side {
+    --clock-h: min(22cqi, 6rem);
+
+    align-self: stretch;
+    max-height: none;
+    margin-right: var(--view-pad);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spanel-fold,
+  .spanel-toggle svg,
+  .spanel-head::after {
+    transition: none;
+  }
+}

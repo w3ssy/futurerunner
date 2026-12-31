@@ -68,6 +68,16 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
+  /** Weitere Kartenebenen: DWD-Warnungen, Erdbeben (EMSC), Strahlung (BfS). */
+  hazards: {
+    enabled: boolean;
+    dwdUrl: string;
+    emscUrl: string;
+    bfsUrl: string;
+    bbox: [number, number, number, number];
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  };
   ticker: {
     feedUrl: string;
     cacheTtlMs: number;
@@ -241,6 +251,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 10, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
       retryAfterFailureMs: num(env.AIRSPACE_RETRY_SECONDS, 60, problems, 'AIRSPACE_RETRY_SECONDS', 30) * 1000,
       timeoutMs: num(env.AIRSPACE_TIMEOUT_SECONDS, 10, problems, 'AIRSPACE_TIMEOUT_SECONDS', 1) * 1000,
+    },
+    hazards: {
+      enabled: bool(env.HAZARDS_ENABLED, true),
+      dwdUrl: env.DWD_WFS_URL?.trim() || 'https://maps.dwd.de/geoserver/dwd/ows',
+      emscUrl: env.EMSC_API_URL?.trim() || 'https://www.seismicportal.eu/fdsnws/event/1/query',
+      bfsUrl: env.BFS_WFS_URL?.trim() || 'https://www.imis.bfs.de/ogc/opendata/ows',
+      // wie BBOX in scripts/build-map.mjs
+      bbox: [49.5, 4.6, 52.4, 9.4],
+      retryAfterFailureMs: num(env.HAZARDS_RETRY_SECONDS, 120, problems, 'HAZARDS_RETRY_SECONDS', 60) * 1000,
+      timeoutMs: num(env.HAZARDS_TIMEOUT_SECONDS, 15, problems, 'HAZARDS_TIMEOUT_SECONDS', 1) * 1000,
     },
     ticker: {
       feedUrl: env.TICKER_FEED_URL?.trim() || 'https://feed.ksta.de/feed/rss/koeln/index.rss',

@@ -14,6 +14,7 @@ import { TickerService, TickerUnavailableError } from './ticker.js';
 import { RhineService, RhineUnavailableError } from './rhine.js';
 import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
+import { HazardsService } from './hazards.js';
 import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
 import { createSocialService, type SocialService } from './social.js';
 import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
@@ -93,6 +94,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     : null;
   const flights = config.flights.enabled ? new FlightsService({ ...config.flights, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
+  const hazards = config.hazards.enabled ? new HazardsService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const social = deps.socialService ?? createSocialService(
       config.socialDemoMode,
       { cacheTtlMs: config.social.cacheTtlMs, retryAfterFailureMs: config.social.retryAfterFailureMs, now, log: app.log },
@@ -415,6 +417,11 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
         }
         throw err;
       }
+    });
+
+    priv.get('/api/hazards', async (_req, reply) => {
+      if (!hazards) return apiError(reply, 404, { error: 'hazards_disabled', message: 'Lagedaten sind abgeschaltet' });
+      return hazards.get();
     });
 
     priv.get('/api/tv', async () => tv.get());

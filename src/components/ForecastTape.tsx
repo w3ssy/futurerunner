@@ -1,14 +1,32 @@
 import type { WeatherPayload } from '../../shared/types';
 import { cm, dayName, shortDate, temp } from '../format';
+import type { PanelState } from '../panels';
+import { ScenePanel } from './ScenePanel';
 import { DropIcon, SnowflakeIcon, WeatherIcon } from './Icons';
 
 /** Fünf Tage als durchgehende Leiste am unteren Rand der Szene. */
-export function ForecastTape({ data }: { data: WeatherPayload | null }) {
+export function ForecastTape({ data, panel }: { data: WeatherPayload | null; panel: PanelState }) {
+  const next = data?.days.find((d) => d.date > data.today);
   return (
-    <section className="tape plate" aria-labelledby="tape-title">
-      <h2 id="tape-title" className="sr-only">
-        Vorschau für fünf Tage
-      </h2>
+    <ScenePanel
+      id="tape-title"
+      className="tape"
+      title="Vorschau"
+      name="Vorschau"
+      panel={panel}
+      meta={
+        panel.open || !next ? (
+          '5 Tage'
+        ) : (
+          <>
+            {dayName(next.date, data!.today)}{' '}
+            <strong>
+              {temp(next.tempMax)} / {temp(next.tempMin)}
+            </strong>
+          </>
+        )
+      }
+    >
       {data ? (
         <ol className="tape-days">
           {data.days.map((d) => {
@@ -51,6 +69,6 @@ export function ForecastTape({ data }: { data: WeatherPayload | null }) {
       ) : (
         <p className="tape-empty">Vorschau erscheint, sobald Wetterdaten vorliegen.</p>
       )}
-    </section>
+    </ScenePanel>
   );
 }

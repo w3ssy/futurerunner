@@ -101,9 +101,26 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Das Band hält an, solange die Maus darauf liegt oder ein Link den Fokus hat. Bei „Bewegung reduzieren“ steht es still und lässt sich seitlich scrollen.
 - Cache 5 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/ticker` mit 503.
 
-## Live-Karte (Luftraum)
+## Felder im Stadtfenster
 
-- Miniatur oben rechts im Stadtbild; ein Klick öffnet die Karte im ganzen Stadtfenster. Dort: Ziehen, Mausrad oder zwei Finger, Tasten `+` `−` `0` und Pfeile, `Esc` schließt. Die verdeckte Stadtszene pausiert solange.
+- Uhr, Wetter, Rhein, Lagekarte, Köln Live, Vorschau und Control Center teilen sich Rahmen und Titelzeile ([src/components/ScenePanel.tsx](src/components/ScenePanel.tsx), [src/styles/panels.css](src/styles/panels.css)).
+- Ein Klick auf die Titelzeile klappt ein Feld auf oder zu. Eingeklappt steht dort das Wichtigste, z. B. „6° Klar“, der Pegel oder ein fast voller Speicher. Der Zustand bleibt im Browser gespeichert.
+
+## Lagekarte
+
+- Kleines, durchscheinendes Feld neben der Uhr; ein Klick öffnet die Karte im ganzen Stadtfenster. Dort: Ziehen, Mausrad oder zwei Finger, Tasten `+` `−` `0` und Pfeile, `Esc` schließt. Die verdeckte Stadtszene pausiert solange.
+- **Ebenen** lassen sich einzeln schalten (im Browser gespeichert, gilt auch für das kleine Feld). Neue Ebenen kommen in `LAYERS` in [src/map/layers.ts](src/map/layers.ts).
+
+| Ebene | Quelle | Cache |
+| --- | --- | --- |
+| Flugzeuge | [adsb.lol](https://adsb.lol) (ODbL) | 10 s |
+| Unwetterwarnungen (nur Deutschland) | [DWD](https://www.dwd.de) GeoServer | 5 min |
+| Erdbeben der letzten 30 Tage | [EMSC](https://www.seismicportal.eu) | 5 min |
+| Strahlung (Gamma-Ortsdosisleistung, Stundenmittel) | [BfS](https://odlinfo.bfs.de) | 20 min |
+
+- Warnflächen sind gefüllt, solange die Warnung gilt; angekündigte haben nur einen gestrichelten Rand. „Warnungen für Köln“ listet, was Köln-Deutz betrifft. Im kleinen Feld erscheinen Warnungen erst ab Stufe 2.
+- `/api/hazards` liefert die drei Quellen mit eigenem Stand: Fällt eine aus, zeigt nur ihre Ebene „Fehler“, der letzte Stand bleibt sichtbar. Abschalten mit `HAZARDS_ENABLED=false`.
+- Die Karte ersetzt keine amtliche Warn-App.
 - Flugzeuge im Umkreis von 185 km um Köln, Farbe nach Höhe. Ein Klick zeigt Typ, Kennzeichen, Höhe, Tempo, Kurs und Entfernung. Notfallcodes (7500, 7600, 7700) erscheinen rot, als Militär gemeldete Maschinen grün. Flugzeuge am Boden und ohne ADS-B-/MLAT-Position fehlen.
 - Quelle: [adsb.lol](https://adsb.lol) (ODbL, ohne Schlüssel), nur vom Server abgefragt und höchstens alle 10 Sekunden (`AIRSPACE_CACHE_SECONDS`, mindestens 5). Die Miniatur aktualisiert alle 30, die große Karte alle 10 Sekunden; dazwischen rechnet der Browser mit Kurs und Tempo weiter, höchstens 60 Sekunden. Abschalten mit `AIRSPACE_ENABLED=false`.
 - Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/airspace` mit 503.

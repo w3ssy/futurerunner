@@ -3,6 +3,8 @@ import { count, formatTime, relativeAge } from '../format';
 import { WarningIcon } from './Icons';
 import { SplitFlap } from './SplitFlap';
 import type { OpenHistory } from './MetricHistory';
+import type { PanelState } from '../panels';
+import { ScenePanel } from './ScenePanel';
 
 interface Props {
   data: ControlCenterPayload | null;
@@ -10,6 +12,7 @@ interface Props {
   loading: boolean;
   now: number;
   onHistory: OpenHistory;
+  panel: PanelState;
 }
 
 /** Ab wann ein Speicher als knapp (orange) bzw. kritisch (rot) gilt, in Prozent belegt. */
@@ -30,23 +33,35 @@ function level(pct: number | null): 'ok' | 'warn' | 'crit' | 'unknown' {
 }
 
 /** Kennzahlen aus dem FW+ Control Center: Tasks, Tickets und Speicherauslastung. */
-export function ControlCenter({ data, error, loading, now, onHistory }: Props) {
+export function ControlCenter({ data, error, loading, now, onHistory, panel }: Props) {
+  const full = data?.storage.filter((x) => ['warn', 'crit'].includes(level(x.usagePercent))) ?? [];
   const history = (id: string, label: string) => () => onHistory({ id, label });
   return (
-    <section className="panel cc" aria-labelledby="cc-title">
-      <header className="panel-head">
-        <span className="slashes" aria-hidden="true" />
-        <h2 id="cc-title" className="panel-title">
-          Control Center
-        </h2>
-        {data && !data.stale ? (
-          <p className="feed-time cc-time" title={`Stand ${formatTime(data.generatedAt)} Uhr`}>
+    <ScenePanel
+      id="cc-title"
+      className="cc"
+      title="Control Center"
+      name="Control Center"
+      panel={panel}
+      meta={
+        !data ? null : panel.open ? (
+          <span title={`Stand ${formatTime(data.generatedAt)} Uhr`}>
             <span className="sr-only">Stand </span>
             {formatTime(data.generatedAt)}
-          </p>
-        ) : null}
-      </header>
-
+          </span>
+        ) : (
+          <>
+            {full.length ? <span className="spanel-warn">{full.map((x) => x.system).join(', ')} fast voll</span> : null}
+            <span>
+              <strong>{count(data.work.open)}</strong> Tasks
+            </span>
+            <span>
+              <strong>{count(data.work.ticketsOpen)}</strong> Tickets
+            </span>
+          </>
+        )
+      }
+    >
       {data?.stale ? (
         <p className="stale" role="status">
           <WarningIcon />
@@ -96,7 +111,7 @@ export function ControlCenter({ data, error, loading, now, onHistory }: Props) {
           ) : null}
         </div>
       )}
-    </section>
+    </ScenePanel>
   );
 }
 

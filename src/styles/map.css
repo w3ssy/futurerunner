@@ -1,36 +1,34 @@
-/* ── Live-Karte im Stadtfenster ────────────────────────────────────────────
-   Klein: Übersicht oben rechts. Groß: füllt das ganze Stadtfenster.
-   Die Karte bleibt wie die Szene immer dunkel, auch im Tagmodus. */
+/* ── Lagekarte im Stadtfenster ─────────────────────────────────────────────
+   Klein: Feld neben der Uhr mit durchscheinendem Stadtbild (Rahmen aus
+   panels.css). Groß: füllt das ganze Stadtfenster und ist immer dunkel. */
 
-.lmap {
-  position: relative;
+.lmap.spanel {
   grid-column: 2;
   grid-row: 1;
   align-self: start;
-  justify-self: end;
-  /* so flach, dass das DEUTZ-Schild darunter frei bleibt */
-  width: clamp(12rem, 18.5cqi, 17rem);
+  justify-self: start;
+  /* links neben der Uhr statt rechts: Dort stünde sie je nach Fenster vor dem DEUTZ-Schild */
+  width: clamp(16rem, 19cqi, 18rem);
+  margin: var(--view-pad) 0 0 0.5rem;
+}
+.lmap.spanel .lmap-stage {
+  position: relative;
   aspect-ratio: 3 / 2;
-  margin: clamp(0.75rem, 2cqi, 1.75rem);
-  overflow: hidden;
-  color: var(--scene-ink);
-  background: #071015;
-  border: 1px solid #45606e;
-  border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.lmap.spanel[data-open='false'] .lmap-stage {
+  display: none;
 }
 .lmap[data-expanded='true'] {
   position: absolute;
   inset: 0;
   z-index: 2;
-  /* sonst gilt inset nur für die Rasterzelle der Miniatur */
+  overflow: hidden;
+  color: var(--scene-ink);
+  background: #071015;
+  /* sonst gilt inset nur für die Rasterzelle des kleinen Felds */
   grid-area: auto;
   place-self: stretch;
-  width: auto;
-  aspect-ratio: auto;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
   animation: lmap-in 0.25s var(--ease);
 }
 @keyframes lmap-in {
@@ -38,6 +36,10 @@
     opacity: 0;
     scale: 0.97;
   }
+}
+.lmap[data-expanded='true'] .lmap-stage {
+  position: absolute;
+  inset: 0;
 }
 .lmap-canvas {
   position: absolute;
@@ -55,40 +57,25 @@
 
 .lmap-head {
   position: relative;
+  /* über der Kartenfläche */
+  z-index: 1;
   display: flex;
-  align-items: baseline;
-  gap: var(--s-2);
-  padding: 0.3rem 0.6rem;
-  background: linear-gradient(180deg, rgba(3, 8, 11, 0.9), rgba(3, 8, 11, 0.55));
-  pointer-events: none;
-}
-.lmap-title {
-  font-family: var(--f-display);
-  font-size: 0.75rem;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.lmap-count {
-  margin-left: auto;
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.lmap-dim {
-  color: var(--scene-ink-faint);
-}
-.lmap[data-expanded='true'] .lmap-head {
   align-items: center;
   gap: var(--s-4);
   padding: 0.6rem 1rem;
+  background: linear-gradient(180deg, rgba(3, 8, 11, 0.9), rgba(3, 8, 11, 0.55));
+  pointer-events: none;
 }
-.lmap[data-expanded='true'] .lmap-title {
+.lmap-head .spanel-title {
   font-size: 1rem;
 }
-.lmap[data-expanded='true'] .lmap-count {
-  margin: 0;
+.lmap-count {
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lmap-dim {
+  color: var(--scene-ink-faint);
 }
 .lmap-close {
   margin-left: auto;
@@ -111,29 +98,9 @@
   border-color: #ff9a2e;
   color: #ffab55;
 }
-/* Ganze Miniatur ist die Schaltfläche */
-.lmap-open {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 0.35rem 0.5rem;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  font-size: 1.25rem;
-  line-height: 1;
-  color: #ffab55;
-  cursor: pointer;
+.lmap[data-expanded='true'] .lmap-problem {
+  margin: 4.25rem auto 0;
 }
-.lmap-open:hover {
-  box-shadow: inset 0 0 0 2px #ff9a2e;
-}
-.lmap-open:focus-visible {
-  outline-offset: -3px;
-}
-
 .lmap-problem {
   position: relative;
   display: flex;
@@ -148,16 +115,27 @@
   color: #ffab55;
 }
 
-.lmap-zoom {
+.lmap-left {
   position: absolute;
   left: 1rem;
   top: 4.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.lmap-zoom {
   display: grid;
   gap: 0.35rem;
 }
 .lmap-zoom .lmap-btn {
   padding: 0;
   font-size: 1.25rem;
+}
+.lmap-box {
+  padding: 0.75rem;
+  border: 1px solid rgba(160, 190, 205, 0.24);
+  border-radius: 6px;
+  background: rgba(6, 12, 17, 0.88);
 }
 .lmap-side {
   position: absolute;
@@ -166,10 +144,84 @@
   width: 17rem;
   max-height: calc(100% - 7.5rem);
   overflow-y: auto;
-  padding: 0.75rem;
-  border: 1px solid rgba(244, 236, 219, 0.18);
-  border-radius: 6px;
-  background: rgba(6, 12, 17, 0.88);
+}
+.lmap-side > * + * {
+  margin-top: 0.75rem;
+}
+.lmap-layers {
+  width: 16rem;
+}
+.lmap-layers summary {
+  cursor: pointer;
+}
+.lmap-layers:not([open]) {
+  width: auto;
+}
+.lmap-layers:not([open]) summary {
+  margin: 0;
+}
+.lmap-layers ul + ul {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(244, 236, 219, 0.14);
+}
+.lmap-layer {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--scene-ink-faint);
+  cursor: pointer;
+}
+.lmap-layer[aria-checked='true'] {
+  color: var(--scene-ink);
+}
+.lmap-layer:hover {
+  background: rgba(244, 236, 219, 0.08);
+}
+.lmap-src {
+  font-size: 0.8em;
+}
+.lmap-switch {
+  width: 1.9rem;
+  height: 1.05rem;
+  padding: 2px;
+  border: 1px solid rgba(244, 236, 219, 0.35);
+  border-radius: 1rem;
+}
+.lmap-switch::before {
+  content: '';
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--scene-ink-faint);
+  transition: translate 0.2s var(--ease);
+}
+[aria-checked='true'] > .lmap-switch {
+  border-color: #ff9a2e;
+  background: rgba(255, 154, 46, 0.3);
+}
+[aria-checked='true'] > .lmap-switch::before {
+  translate: 0.85rem 0;
+  background: #ff9a2e;
+}
+.lmap-warning {
+  padding: 0.15rem 0 0.15rem 0.6rem;
+  border-left: 3px solid;
+  line-height: 1.25;
+}
+.lmap-warning + .lmap-warning {
+  margin-top: 0.4rem;
 }
 .lmap-sub {
   margin-bottom: 0.25rem;
@@ -214,7 +266,6 @@
   font-variant-numeric: tabular-nums;
 }
 .lmap-alert {
-  margin-bottom: 0.75rem;
   padding: 0.4rem 0.6rem;
   border: 1px solid #ff6b52;
   border-radius: var(--radius);
@@ -223,7 +274,6 @@
 }
 .lmap-detail {
   position: relative;
-  margin-bottom: 0.75rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid rgba(244, 236, 219, 0.18);
 }
@@ -297,53 +347,57 @@
   color: inherit;
 }
 
-/* Schmal: Miniatur im Fluss, groß mit Liste am unteren Rand */
+/* Schmal: Feld über die volle Breite, groß mit den Angaben am unteren Rand */
 @media (max-width: 780px) {
-  .lmap {
-    align-self: flex-end;
-    width: 12rem;
-    margin-block: 0;
+  .lmap.spanel {
+    align-self: stretch;
+    width: auto;
+    margin: calc(0.5rem - var(--view-pad)) var(--view-pad) 0;
+  }
+  .lmap.spanel .lmap-stage {
+    aspect-ratio: 2 / 1;
   }
   .lmap[data-expanded='true'] {
     bottom: auto;
     height: min(100%, 85dvh);
   }
-  .lmap:not([data-expanded='true']) + .viewport-base {
-    margin-top: calc(max(12rem, 62cqi) - 9rem);
-  }
-  .lmap .lmap-title {
-    font-size: 0.7rem;
-  }
-  .lmap[data-expanded='true'] .lmap-title {
+  .lmap-head .spanel-title {
     font-size: 0.8rem;
   }
   .lmap-count .lmap-dim {
     display: none;
   }
+  .lmap-layers {
+    position: relative;
+    z-index: 1;
+  }
   /* Mit Auswahl nur die Einzelheiten zeigen, damit von der Karte genug bleibt */
-  .lmap-detail ~ * {
+  .lmap-detail ~ *,
+  .lmap-near {
     display: none;
   }
   .lmap-detail {
-    margin: 0;
     padding: 0;
     border: 0;
   }
   .lmap-side {
     top: auto;
     left: 1rem;
-    bottom: 5.5rem;
+    bottom: 6.4rem;
     width: auto;
-    max-height: 38%;
+    max-height: 34%;
   }
   .lmap-legend {
     right: 1rem;
-    bottom: 2.25rem;
+    bottom: 3.5rem;
     gap: 0 0.7rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .lmap[data-expanded='true'] {
     animation: none;
+  }
+  .lmap-switch::before {
+    transition: none;
   }
 }

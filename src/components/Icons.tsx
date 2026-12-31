@@ -199,16 +199,6 @@ export function DropIcon(props: IconProps) {
   );
 }
 
-export function WaveIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M2.5 8.5c1.6 0 1.6-1.6 3.2-1.6s1.6 1.6 3.2 1.6 1.6-1.6 3.2-1.6 1.6 1.6 3.2 1.6 1.6-1.6 3.2-1.6 1.6 1.6 3 1.6" />
-      <path d="M2.5 13.5c1.6 0 1.6-1.6 3.2-1.6s1.6 1.6 3.2 1.6 1.6-1.6 3.2-1.6 1.6 1.6 3.2 1.6 1.6-1.6 3.2-1.6 1.6 1.6 3 1.6" />
-      <path d="M2.5 18.5c1.6 0 1.6-1.6 3.2-1.6s1.6 1.6 3.2 1.6 1.6-1.6 3.2-1.6 1.6 1.6 3.2 1.6 1.6-1.6 3.2-1.6 1.6 1.6 3 1.6" />
-    </Svg>
-  );
-}
-
 // ── Social: Plattform-Zeichen und Kennzahlen, gleiche Linienführung wie oben ──
 
 /** Instagram als Linienzeichen: Kamerakörper, Linse, Sucherpunkt. */

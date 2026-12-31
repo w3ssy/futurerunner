@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { usePolling, useNow, type Theme } from '../hooks';
+import { usePanels } from '../panels';
 import { berlinToday, formatTime } from '../format';
 import { sceneWeather, timeOfDay } from '../scene';
 import { CityBackdrop } from './CityBackdrop';
@@ -53,9 +54,20 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [history, setHistory] = useState<MetricRef | null>(null);
+  const panel = usePanels();
   const [mapExpanded, setMapExpanded] = useState(false);
   const closeHistory = useCallback(() => setHistory(null), []);
   const mainRef = useRef<HTMLElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const baseRef = useRef<HTMLDivElement>(null);
+
+  // Höhe der unteren Felder für die mobile Lage des Stadtbilds (scene.css)
+  useEffect(() => {
+    const base = baseRef.current!;
+    const ro = new ResizeObserver(() => viewportRef.current?.style.setProperty('--base-h', `${base.offsetHeight}px`));
+    ro.observe(base);
+    return () => ro.disconnect();
+  }, []);
 
   const snow = snowState(weather.data);
   const rain = rainLevel(weather.data);
@@ -134,7 +146,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
       </header>
 
       <main id="main" ref={mainRef} className="deck">
-        <div className="viewport">
+        <div ref={viewportRef} className="viewport">
           <div className="viewport-scene" aria-hidden="true">
             <CityBackdrop
               time={sceneTime}
@@ -160,15 +172,16 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             snow={snow}
             onRefresh={weather.refresh}
             rhine={{ data: rhine.data, error: rhine.error }}
+            panel={panel}
           />
-          <LiveMap expanded={mapExpanded} onExpandedChange={setMapExpanded} onExpired={onExpired} />
+          <LiveMap panel={panel('map')} expanded={mapExpanded} onExpandedChange={setMapExpanded} onExpired={onExpired} />
           {/* Untere Zone: links Köln-Ticker über der Vorschau, rechts das Control Center (je 50 %) */}
-          <div className="viewport-base">
+          <div ref={baseRef} className="viewport-base">
             <div className="base-feeds">
-              <KoelnTicker data={ticker.data} error={ticker.error} now={now} />
-              <ForecastTape data={weather.data} />
+              <KoelnTicker data={ticker.data} error={ticker.error} now={now} panel={panel('ticker')} />
+              <ForecastTape data={weather.data} panel={panel('forecast')} />
             </div>
-            <ControlCenter data={control.data} error={control.error} loading={control.loading} now={now} onHistory={setHistory} />
+            <ControlCenter data={control.data} error={control.error} loading={control.loading} now={now} onHistory={setHistory} panel={panel('control')} />
           </div>
         </div>
 

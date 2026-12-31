@@ -429,3 +429,52 @@ export interface AirspacePayload {
   stale: boolean;
   staleReason: string | null;
 }
+
+// ── Lagedaten (weitere Ebenen der Live-Karte) ────────────────────────────
+
+/** Eine Quelle mit eigenem Stand: Fällt sie aus, bleiben die anderen Ebenen nutzbar. */
+export interface HazardSource<T> {
+  items: T[];
+  /** null = noch nie erfolgreich geholt. */
+  fetchedAt: string | null;
+  /** Grund des letzten Fehlschlags, sonst null. */
+  error: string | null;
+}
+
+export interface WeatherWarning {
+  id: string;
+  /** z. B. „Windböen“ */
+  event: string;
+  /** DWD-Warnstufe: 1 gelb, 2 orange, 3 rot, 4 violett. */
+  level: 1 | 2 | 3 | 4;
+  onset: string;
+  expires: string;
+  description: string;
+  /** Polygone → Ringe (außen, dann Löcher) → [lat, lon, lat, lon, …] */
+  areas: number[][][];
+}
+
+export interface Earthquake {
+  id: string;
+  lat: number;
+  lon: number;
+  magnitude: number;
+  depthKm: number | null;
+  at: string;
+}
+
+export interface RadiationStation {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  /** Gamma-Ortsdosisleistung in µSv/h (Stundenmittel). */
+  value: number;
+  at: string;
+}
+
+export interface HazardsPayload {
+  warnings: HazardSource<WeatherWarning>;
+  quakes: HazardSource<Earthquake>;
+  radiation: HazardSource<RadiationStation>;
+}

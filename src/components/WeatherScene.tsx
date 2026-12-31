@@ -7,6 +7,8 @@ import { LiveClock, SecondsRuler } from './SegmentClock';
 import { NewYearCountdown } from './NewYearCountdown';
 import { newYearState } from '../newYear';
 import { RhineCapsule } from './RhineCapsule';
+import { ScenePanel } from './ScenePanel';
+import type { PanelId, PanelState } from '../panels';
 import { RefreshIcon, SnowflakeIcon, WarningIcon, WeatherIcon } from './Icons';
 
 interface Props {
@@ -17,6 +19,7 @@ interface Props {
   snow: SnowState;
   onRefresh: () => void;
   rhine?: { data: RhinePayload | null; error: string | null };
+  panel: (id: PanelId) => PanelState;
 }
 
 export function snowState(data: WeatherPayload | null): SnowState {
@@ -62,29 +65,33 @@ export function lightningLevel(data: WeatherPayload | null, time: SceneTime): Li
 }
 
 /**
- * Wetterspalte links im Panel: Ort und Datum, Uhr mit Sekundenskala, aktuelles
- * Wetter, Rheinpegel und Quelle – als gestapelte, durch Linien getrennte Blöcke.
+ * Linke Spalte im Stadtfenster: Uhr, aktuelles Wetter und Rheinpegel als
+ * einzeln einklappbare Felder.
  */
-export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhine }: Props) {
+export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhine, panel }: Props) {
   const { hhmm, ss } = clockParts(now);
   const newYear = newYearState(now);
+  const clock = panel('clock');
+  const weather = panel('weather');
+  const outdated = data && (data.stale || error);
 
   return (
-    <section className="readout" aria-labelledby="scene-title">
-      <header className="side-head">
-        <h1 id="scene-title" className="readout-place" tabIndex={-1}>
-          <span className="readout-sec" aria-hidden="true">
-            Sec-01 //{' '}
-          </span>
-          Köln-Deutz
-        </h1>
-        <p className="readout-date">
-          <span aria-hidden="true">{formatShortDate(now)}</span>
-          <span className="sr-only">{formatLongDate(now)}</span>
-        </p>
-      </header>
-
-      <div className="side-block side-time">
+    <div className="side">
+      <ScenePanel
+        id="scene-title"
+        level={1}
+        className="side-clock"
+        title="Köln-Deutz"
+        name="Uhr"
+        panel={clock}
+        meta={
+          <>
+            {clock.open ? null : <strong>{hhmm}</strong>}
+            <span aria-hidden="true">{formatShortDate(now)}</span>
+            <span className="sr-only">{formatLongDate(now)}</span>
+          </>
+        }
+      >
         <div className="clock-row">
           <LiveClock hhmm={hhmm} iso={new Date(now).toISOString()} final={newYear?.kind === 'countdown' && newYear.seconds <= 10 ? newYear.seconds : null} />
           <p className="clock-live" aria-hidden="true">
@@ -95,22 +102,46 @@ export function WeatherReadout({ data, error, loading, now, snow, onRefresh, rhi
         </div>
         <SecondsRuler seconds={Number(ss)} />
         {newYear ? <NewYearCountdown state={newYear} /> : null}
-      </div>
+      </ScenePanel>
 
-      {data ? (
-        <>
-          <Current data={data} snow={snow} />
-          {rhine ? <RhineCapsule data={rhine.data} error={rhine.error} /> : null}
-          <footer className="side-foot">
-            <FetchStatus data={data} now={now} clientError={error} />
-          </footer>
-        </>
-      ) : (
-        <div className="side-block">
+      <ScenePanel
+        id="weather-title"
+        className="side-weather"
+        title="Wetter"
+        name="Wetter"
+        panel={weather}
+        meta={
+          data ? (
+            <>
+              {weather.open ? null : (
+                <strong>
+                  {temp(data.current.temperature)} {data.current.label}
+                </strong>
+              )}
+              {outdated ? (
+                <span className="spanel-warn">Veraltet</span>
+              ) : weather.open ? (
+                <span title={`Quelle ${data.source}, Abruf ${formatTime(data.fetchedAt)}`}>
+                  <span className="sr-only">Quelle {data.source}, Stand </span>
+                  {formatTime(data.current.observedAt)}
+                </span>
+              ) : null}
+            </>
+          ) : null
+        }
+      >
+        {data ? (
+          <>
+            <Current data={data} snow={snow} />
+            {outdated ? <Outdated data={data} now={now} clientError={error} /> : null}
+          </>
+        ) : (
           <ErrorOrLoading error={error} loading={loading} onRefresh={onRefresh} />
-        </div>
-      )}
-    </section>
+        )}
+      </ScenePanel>
+
+      {rhine ? <RhineCapsule data={rhine.data} error={rhine.error} panel={panel('rhine')} /> : null}
+    </div>
   );
 }
 
@@ -118,8 +149,7 @@ function Current({ data, snow }: { data: WeatherPayload; snow: SnowState }) {
   const c = data.current;
   const rounded = Math.round(c.temperature);
   return (
-    <div className="side-block current">
-      <h2 className="sr-only">Aktuelles Wetter</h2>
+    <div className="current">
       <div className="current-main">
         <p className="current-temp">
           <span className="sr-only">Temperatur </span>
@@ -196,23 +226,14 @@ function SnowLine({ data, state }: { data: WeatherPayload; state: SnowState }) {
   );
 }
 
-function FetchStatus({ data, now, clientError }: { data: WeatherPayload; now: number; clientError: string | null }) {
-  if (data.stale || clientError) {
-    const reason = data.stale ? data.staleReason ?? 'Anbieter nicht erreichbar' : clientError;
-    return (
-      <p className="stale" role="status">
-        <WarningIcon />
-        <span>
-          <strong>Veraltet</strong> · {reason}. Letzter erfolgreicher Abruf {formatTime(data.fetchedAt)} Uhr ({relativeAge(data.fetchedAt, now)})
-        </span>
-      </p>
-    );
-  }
+function Outdated({ data, now, clientError }: { data: WeatherPayload; now: number; clientError: string | null }) {
+  const reason = data.stale ? data.staleReason ?? 'Anbieter nicht erreichbar' : clientError;
   return (
-    <p className="fetch-status" title={`Abruf ${formatTime(data.fetchedAt)} · Messung ${formatTime(data.current.observedAt)}`}>
-      <span aria-hidden="true">Src: </span>
-      <span className="sr-only">Quelle </span>
-      {data.source} // {formatTime(data.current.observedAt)}
+    <p className="stale" role="status">
+      <WarningIcon />
+      <span>
+        <strong>Veraltet</strong> · {reason}. Letzter erfolgreicher Abruf {formatTime(data.fetchedAt)} Uhr ({relativeAge(data.fetchedAt, now)})
+      </span>
     </p>
   );
 }

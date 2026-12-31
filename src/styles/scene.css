@@ -300,8 +300,8 @@
 @media (max-width: 780px) {
   .city-frame {
     top: auto;
-    /* sitzt direkt über der Vorschauleiste, deren Höhe mobil fest ist */
-    bottom: 7.5rem;
+    /* sitzt in der Lücke über den unteren Feldern; deren Höhe (je nach Einklappen) misst Dashboard.tsx */
+    bottom: calc(var(--base-h, 24rem) - 1.5rem);
     height: 92cqi;
     --pos-x: 0.96;
     --pos-y: 0.55;

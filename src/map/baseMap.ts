@@ -1,4 +1,5 @@
 import mapUrl from '../assets/map/koeln-map.json?url';
+import type { Layers } from './layers';
 import { pxPerKm, toScreen, worldX, worldY, type LatLon, type Size, type View } from './geo';
 
 /** Kartengrundlage aus scripts/build-map.mjs (OpenStreetMap), Linien als ganzzahlige Differenzen. */
@@ -98,10 +99,15 @@ export class LabelSpace {
 const RINGS_KM = [25, 50, 100, 150];
 const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 
-export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, size: Size, home: LatLon, compact: boolean) {
+export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, size: Size, home: LatLon, compact: boolean, layers: Layers, underlay: () => void) {
   const km = pxPerKm(v);
-  ctx.fillStyle = '#071015';
-  ctx.fillRect(0, 0, size.w, size.h);
+  // Klein bleibt der Grund frei, damit das Stadtbild durchscheint
+  ctx.clearRect(0, 0, size.w, size.h);
+  if (!compact) {
+    ctx.fillStyle = '#071015';
+    ctx.fillRect(0, 0, size.w, size.h);
+  }
+  underlay();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -122,14 +128,14 @@ export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, s
   stroke(map.rivers, '#1d4a5c', Math.max(0.8, Math.min(3, km * 0.06)));
   // Der Rhein ist bei Köln rund 350 m breit
   stroke(map.rhine, '#2b7590', Math.max(1.6, km * 0.35));
-  stroke(map.roads, 'rgba(201, 193, 174, 0.3)', Math.max(0.6, Math.min(2.2, km * 0.12)));
+  if (layers.roads) stroke(map.roads, 'rgba(201, 193, 174, 0.3)', Math.max(0.6, Math.min(2.2, km * 0.12)));
   stroke(map.city, 'rgba(255, 154, 46, 0.5)', 1);
   stroke(map.runways, '#e8e0cc', Math.max(1.4, km * 0.06));
 
   // Entfernungsringe um den Standort
   const [hx, hy] = toScreen(home, v, size);
   ctx.textBaseline = 'middle';
-  for (const r of RINGS_KM) {
+  for (const r of layers.rings ? RINGS_KM : []) {
     const px = r * km;
     if (px < 24) continue;
     ctx.beginPath();
@@ -143,7 +149,7 @@ export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, s
   const labels = new LabelSpace();
   const label = (p: LatLon, text: string, font: string, color: string, dot: string | null) => {
     const [x, y] = toScreen(p, v, size);
-    if (x < 4 || y < (compact ? 32 : 8) || x > size.w - 4 || y > size.h - 8) return;
+    if (x < 4 || y < 8 || x > size.w - 4 || y > size.h - 8) return;
     ctx.font = font;
     ctx.textAlign = 'left';
     const w = ctx.measureText(text).width;
@@ -157,23 +163,23 @@ export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, s
   };
   const airportFont = `600 12px "IBM Plex Mono", monospace`;
   if (compact) {
-    for (const code of ['CGN', 'DUS']) {
+    for (const code of layers.places ? ['CGN', 'DUS'] : []) {
       const a = map.airports.find((p) => p.code === code);
       if (a) label(a, code, airportFont, '#cfeef8', '#cfeef8');
     }
     return;
   }
-  for (const a of map.airports) label(a, a.code, airportFont, '#cfeef8', '#cfeef8');
+  if (layers.places) for (const a of map.airports) label(a, a.code, airportFont, '#cfeef8', '#cfeef8');
   const maxRank = km > 28 ? 3 : km > 9 ? 2 : km > 4.5 ? 1 : 0;
   for (const p of map.places) {
-    if (p.rank > maxRank) continue;
+    if (!layers.places || p.rank > maxRank) continue;
     const big = p.rank === 0;
     label(p, p.name, `${big ? 600 : 500} ${big ? 15 : 13}px ${FONT}`, big ? 'rgba(242, 234, 216, 0.85)' : 'rgba(242, 234, 216, 0.6)', 'rgba(242, 234, 216, 0.55)');
   }
   ctx.font = `500 12px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(207, 238, 248, 0.6)';
-  for (const r of RINGS_KM) {
+  for (const r of layers.rings ? RINGS_KM : []) {
     const y = hy - r * km - 8;
     if (r * km >= 24 && labels.claim(hx - 20, y - 8, 40, 16)) ctx.fillText(`${r} km`, hx, y);
   }

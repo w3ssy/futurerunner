@@ -21,6 +21,7 @@ import './styles/ticker.css';
 import './styles/tv.css';
 import './styles/login.css';
 import './styles/history.css';
+import './styles/panels.css';
 import './styles/map.css';
 
 import { App } from './App';

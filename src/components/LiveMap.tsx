@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { Aircraft, AirspacePayload } from '../../shared/types';
+import type { Aircraft, AirspacePayload, HazardSource, WeatherWarning } from '../../shared/types';
 import { api } from '../api';
-import { compass, count, formatTime } from '../format';
+import { compass, count, formatTime, relativeAge } from '../format';
 import { usePolling } from '../hooks';
 import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
 import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
+import { dose, drawPoints, drawWarnings, hazardPoints, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
+import { LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers } from '../map/layers';
+import type { PanelState } from '../panels';
 import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
+import { PanelHead } from './ScenePanel';
 
 /** Köln-Deutz, derselbe Punkt wie beim Wetter. */
 const HOME = { lat: 50.9375, lon: 6.9736 };
@@ -16,16 +20,19 @@ const LARGE_SPAN_KM = 110;
 const MAX_PAN_KM = 185;
 const SMALL_POLL = 30_000;
 const LARGE_POLL = 10_000;
-const LIST_LENGTH = 8;
+const HAZARD_POLL = 5 * 60_000;
+const LIST_LENGTH = 6;
+const LAYER_KEY = 'fr-map-layers';
 
 interface Props {
+  panel: PanelState;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onExpired: () => void;
 }
 
 /** Live-Karte im Stadtfenster: klein als Übersicht, groß zum Verschieben, Zoomen und Auswählen. */
-export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
+export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props) {
   // Im Hintergrund-Tab nicht weiter abfragen
   const lastPayload = useRef<AirspacePayload | null>(null);
   const load = useCallback(async () => {
@@ -34,6 +41,24 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
   }, []);
   const { data, error } = usePolling(load, expanded ? LARGE_POLL : SMALL_POLL, onExpired);
 
+  const { data: hazards, error: hazardError } = usePolling(api.hazards, HAZARD_POLL, onExpired);
+  const [layers, setLayers] = useState<Layers>(() => {
+    try {
+      return parseLayers(localStorage.getItem(LAYER_KEY));
+    } catch {
+      return parseLayers(null);
+    }
+  });
+  function toggleLayer(id: LayerId) {
+    const next = { ...layers, [id]: !layers[id] };
+    setLayers(next);
+    setSelected(null);
+    try {
+      localStorage.setItem(LAYER_KEY, JSON.stringify(next));
+    } catch {
+      /* gilt dann nur bis zum Neuladen */
+    }
+  }
   const [map, setMap] = useState<BaseMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -45,8 +70,8 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
   const view = useRef<View | null>(null);
   const size = useRef<Size>({ w: 0, h: 0 });
   const redraw = useRef(true);
-  const live = useRef({ map, selected, expanded });
-  live.current = { map, selected, expanded };
+  const live = useRef({ map, selected, expanded, layers, hazards });
+  live.current = { map, selected, expanded, layers, hazards };
 
   useEffect(() => {
     let active = true;
@@ -61,7 +86,7 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
   }, [data]);
   useEffect(() => {
     redraw.current = true;
-  }, [data, map, selected]);
+  }, [data, map, selected, layers, hazards]);
 
   // Ausschnitt an die Größe anpassen; beim Wechsel klein ↔ groß neu auf Köln ausrichten
   useEffect(() => {
@@ -88,6 +113,7 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
     const baseCtx = base.getContext('2d')!;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let baseKey = '';
+    let baseParts: unknown[] = [];
     let last = 0;
     let raf = 0;
     const tick = (t: number) => {
@@ -101,18 +127,27 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
       last = t;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
-      const key = [v.x, v.y, v.scale, pw, ph, cur.expanded, document.fonts.status].join();
-      if (key !== baseKey) {
+      const now = Date.now();
+      // Minute im Schlüssel: Angekündigte Warnungen werden gültig, abgelaufene verschwinden
+      const key = [v.x, v.y, v.scale, pw, ph, cur.expanded, document.fonts.status, Math.floor(now / 60_000)].join();
+      const parts = [cur.map, cur.layers, cur.hazards];
+      if (key !== baseKey || parts.some((p, i) => p !== baseParts[i])) {
         baseKey = key;
+        baseParts = parts;
         for (const c of [canvas, base]) if (c.width !== pw || c.height !== ph) [c.width, c.height] = [pw, ph];
         baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        drawBase(baseCtx, cur.map, v, size.current, HOME, !cur.expanded);
+        drawBase(baseCtx, cur.map, v, size.current, HOME, !cur.expanded, cur.layers, () => {
+          if (cur.layers.warnings && cur.hazards)
+            drawWarnings(baseCtx, cur.hazards.warnings.items.filter((w) => Date.parse(w.expires) > now), v, size.current, now);
+        });
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
       ctx.drawImage(base, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawHome(ctx, v, size.current);
-      tracks.current.draw(ctx, v, size.current, Date.now(), cur.selected, !cur.expanded);
+      if (cur.hazards) drawPoints(ctx, cur.hazards, cur.layers, v, size.current, !cur.expanded, cur.selected);
+      if (cur.layers.flights) tracks.current.draw(ctx, v, size.current, now, cur.selected, !cur.expanded);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
@@ -156,6 +191,9 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [expanded, change]);
 
+  const points = useMemo(() => hazardPoints(hazards, layers), [hazards, layers]);
+  const point = points.find((p) => p.item.id === selected) ?? null;
+
   // Ziehen mit einem, Zoomen mit zwei Fingern; ohne Bewegung ist es ein Klick
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const travelled = useRef(0);
@@ -186,7 +224,10 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
     if (!pointers.current.delete(e.pointerId) || e.type !== 'pointerup') return;
     if (travelled.current > 4 || !view.current) return;
     const r = e.currentTarget.getBoundingClientRect();
-    setSelected(tracks.current.hit(e.clientX - r.left, e.clientY - r.top, view.current, size.current, Date.now(), e.pointerType === 'touch' ? 28 : 18));
+    const [px, py] = [e.clientX - r.left, e.clientY - r.top];
+    const reach = e.pointerType === 'touch' ? 28 : 18;
+    const flight = layers.flights ? tracks.current.hit(px, py, view.current, size.current, Date.now(), reach) : null;
+    setSelected(flight ?? hitPoint(points, px, py, view.current, size.current, reach));
   }
 
   // Am Dokument, weil der Fokus nach „Auswahl aufheben“ auf <body> fällt; andere Bereiche behalten ihre Tasten
@@ -221,104 +262,229 @@ export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
     const now = Date.now();
     return (data?.aircraft ?? []).map((a) => ({ a, km: distanceKm(HOME, moved(a, now)) })).sort((x, y) => x.km - y.km);
   }, [data]);
-  const chosen = list.find((x) => x.a.id === selected) ?? null;
-  const alerts = list.filter((x) => x.a.emergency);
-  const problem = mapError ? 'Karte konnte nicht geladen werden' : data?.stale ? data.staleReason : error;
+  const chosen = layers.flights ? list.find((x) => x.a.id === selected) ?? null : null;
+  const alerts = layers.flights ? list.filter((x) => x.a.emergency) : [];
+  const flightProblem = !layers.flights ? null : data?.stale ? `Veraltet · ${data.staleReason}` : error;
+  const problem = mapError ? 'Karte konnte nicht geladen werden' : flightProblem;
+  const local = layers.warnings ? warningsAt(hazards, HOME) : [];
+  const shown = data ? `${count(data.aircraft.length)} Flüge` : flightProblem ? '–' : 'lädt …';
+  /** Anzahl bzw. Störung je Ebene für die Schalter. */
+  const layerInfo = (id: LayerId): { text: string; failed: boolean } | null => {
+    if (id === 'flights') return { text: data ? count(data.aircraft.length) : flightProblem ? 'Fehler' : '…', failed: Boolean(flightProblem) };
+    if (id !== 'warnings' && id !== 'quakes' && id !== 'radiation') return null;
+    const src: HazardSource<unknown> | undefined = hazards?.[id];
+    const reason = src?.error ?? (hazards ? null : hazardError);
+    return { text: src?.fetchedAt ? count(src.items.length) : reason ? 'Fehler' : '…', failed: Boolean(reason) };
+  };
 
   return (
-    <section ref={rootRef} className="lmap" data-expanded={expanded} aria-labelledby="lmap-title">
-      <canvas
-        ref={canvasRef}
-        className="lmap-canvas"
-        aria-hidden="true"
-        {...(expanded ? { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } : {})}
-      />
-      <header className="lmap-head">
-        <h2 id="lmap-title" className="lmap-title">
-          Luftraum{expanded ? ' Köln' : ''}
-        </h2>
-        <p className="lmap-count">
-          {data ? `${count(data.aircraft.length)} Flugzeuge` : problem ? '–' : 'lädt …'}
-          {expanded && data ? <span className="lmap-dim"> · Stand {formatTime(data.fetchedAt)}</span> : null}
-        </p>
-        {expanded ? (
+    <section
+      ref={rootRef}
+      className={expanded ? 'lmap' : 'lmap spanel'}
+      data-expanded={expanded}
+      data-open={expanded || panel.open}
+      aria-labelledby="lmap-title"
+    >
+      {expanded ? (
+        <header className="lmap-head">
+          <h2 id="lmap-title" className="spanel-title">
+            Lagekarte Köln
+          </h2>
+          {layers.flights && data ? (
+            <p className="lmap-count">
+              {shown}
+              <span className="lmap-dim"> · Stand {formatTime(data.fetchedAt)}</span>
+            </p>
+          ) : null}
           <button ref={closeRef} type="button" className="lmap-btn lmap-close" onClick={() => onExpandedChange(false)}>
             Schließen
           </button>
+        </header>
+      ) : (
+        <PanelHead
+          id="lmap-title"
+          title="Lagekarte"
+          name="Lagekarte"
+          panel={panel}
+          meta={
+            // Stufe 1 kommt fast täglich vor und steht nur in der großen Karte
+            local[0]?.level >= 2 ? <span className="spanel-warn">{local[0].event}</span> : layers.flights ? shown : null
+          }
+          actions={
+            <button ref={openRef} type="button" className="spanel-action" aria-label="Lagekarte groß öffnen" title="Groß öffnen" onClick={() => onExpandedChange(true)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+            </button>
+          }
+        />
+      )}
+      <div className="lmap-stage" inert={!expanded && !panel.open}>
+        <canvas
+          ref={canvasRef}
+          className="lmap-canvas"
+          aria-hidden="true"
+          {...(expanded ? { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } : { onClick: () => onExpandedChange(true) })}
+        />
+        {problem ? (
+          <p className="lmap-problem" role="status">
+            <WarningIcon /> {problem}
+          </p>
         ) : null}
-      </header>
-      {problem ? (
-        <p className="lmap-problem" role="status">
-          <WarningIcon /> {data?.stale ? `Veraltet · ${problem}` : problem}
-        </p>
-      ) : null}
+        {expanded ? null : <p className="lmap-credit">© OpenStreetMap · adsb.lol · DWD</p>}
+      </div>
 
       {expanded ? (
         <>
-          <div className="lmap-zoom" role="group" aria-label="Kartenausschnitt">
-            <button type="button" className="lmap-btn" aria-label="Vergrößern" onClick={() => zoom(1.5)}>
-              +
-            </button>
-            <button type="button" className="lmap-btn" aria-label="Verkleinern" onClick={() => zoom(1 / 1.5)}>
-              −
-            </button>
-            <button type="button" className="lmap-btn" aria-label="Auf Köln zentrieren" title="Auf Köln zentrieren" onClick={reset}>
-              ⌖
-            </button>
+          <div className="lmap-left">
+            <div className="lmap-zoom" role="group" aria-label="Kartenausschnitt">
+              <button type="button" className="lmap-btn" aria-label="Vergrößern" onClick={() => zoom(1.5)}>
+                +
+              </button>
+              <button type="button" className="lmap-btn" aria-label="Verkleinern" onClick={() => zoom(1 / 1.5)}>
+                −
+              </button>
+              <button type="button" className="lmap-btn" aria-label="Auf Köln zentrieren" title="Auf Köln zentrieren" onClick={reset}>
+                ⌖
+              </button>
+            </div>
+            <details className="lmap-box lmap-layers" open={window.matchMedia('(min-width: 781px)').matches || undefined}>
+              <summary className="lmap-sub">Ebenen</summary>
+              {(['live', 'base'] as const).map((group) => (
+                <ul key={group} className="lmap-list">
+                  {LAYERS.filter((l) => l.group === group).map((l) => {
+                    const info = layerInfo(l.id);
+                    return (
+                      <li key={l.id}>
+                        <button type="button" role="switch" aria-checked={layers[l.id]} className="lmap-layer" onClick={() => toggleLayer(l.id)}>
+                          <span className="lmap-switch" aria-hidden="true" />
+                          <span>
+                            {l.label} {l.source ? <span className="lmap-dim lmap-src">{l.source}</span> : null}
+                          </span>
+                          {info && layers[l.id] ? <span className={info.failed ? 'spanel-warn' : 'lmap-dim'}>{info.text}</span> : null}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ))}
+            </details>
           </div>
-          <div className="lmap-side">
+          <div className="lmap-box lmap-side">
             {alerts.length ? (
               <p className="lmap-alert" role="alert">
                 {alerts.map(({ a }) => `${aircraftName(a)}: ${EMERGENCY_LABEL[a.emergency!]}`).join(' · ')}
               </p>
             ) : null}
             {chosen ? <Details a={chosen.a} km={chosen.km} onClose={() => setSelected(null)} /> : null}
-            <h3 className="lmap-sub">Am nächsten</h3>
-            <ol className="lmap-list">
-              {list.slice(0, LIST_LENGTH).map(({ a, km }) => (
-                <li key={a.id}>
-                  <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
-                    <span className="lmap-row-name">{aircraftName(a)}</span>
-                    <span className="lmap-dim">{a.type ?? ''}</span>
-                    <span className="lmap-row-km">{km.toFixed(0)} km</span>
-                  </button>
+            {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
+            {layers.warnings ? <LocalWarnings list={local} source={hazards?.warnings ?? null} error={hazardError} /> : null}
+            {layers.flights ? (
+              <div className="lmap-near">
+                <h3 className="lmap-sub">Nächste Flugzeuge</h3>
+                <ol className="lmap-list">
+                  {list.slice(0, LIST_LENGTH).map(({ a, km }) => (
+                    <li key={a.id}>
+                      <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
+                        <span className="lmap-row-name">{aircraftName(a)}</span>
+                        <span className="lmap-dim">{a.type ?? ''}</span>
+                        <span className="lmap-row-km">{km.toFixed(0)} km</span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+          </div>
+          {layers.flights ? (
+            <ul className="lmap-legend" aria-label="Flughöhe nach Farbe">
+              {(Object.keys(BAND_LABEL) as AltitudeBand[]).map((b) => (
+                <li key={b}>
+                  <span className="lmap-key" style={{ background: BAND_COLOR[b] }} /> {BAND_LABEL[b]}
                 </li>
               ))}
-            </ol>
-          </div>
-          <ul className="lmap-legend" aria-label="Flughöhe nach Farbe">
-            {(Object.keys(BAND_LABEL) as AltitudeBand[]).map((b) => (
-              <li key={b}>
-                <span className="lmap-key" style={{ background: BAND_COLOR[b] }} /> {BAND_LABEL[b]}
+              <li>
+                <span className="lmap-key lmap-key--mil" /> Militär
               </li>
-            ))}
-            <li>
-              <span className="lmap-key lmap-key--mil" /> Militär
-            </li>
-          </ul>
-        </>
-      ) : (
-        <button ref={openRef} type="button" className="lmap-open" aria-label="Luftraumkarte groß öffnen" onClick={() => onExpandedChange(true)}>
-          <span aria-hidden="true">⤢</span>
-        </button>
-      )}
-      <p className="lmap-credit">
-        {expanded ? (
-          <>
+            </ul>
+          ) : null}
+          <p className="lmap-credit">
             Flugdaten{' '}
             <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">
               adsb.lol
             </a>{' '}
-            (ODbL) · Karte{' '}
+            (ODbL) · DWD · EMSC · BfS · Karte{' '}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
               © OpenStreetMap-Mitwirkende
             </a>
-          </>
-        ) : (
-          '© OpenStreetMap · adsb.lol'
-        )}
-      </p>
+          </p>
+        </>
+      ) : null}
     </section>
+  );
+}
+
+const span = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Warnungen, die Köln-Deutz betreffen. „Keine“ nur, wenn der DWD wirklich geantwortet hat. */
+function LocalWarnings({ list, source, error }: { list: WeatherWarning[]; source: HazardSource<WeatherWarning> | null; error: string | null }) {
+  const reason = source ? source.error : error;
+  return (
+    <div className="lmap-warnings">
+      <h3 className="lmap-sub">Warnungen für Köln</h3>
+      {list.length ? (
+        <ul className="lmap-list">
+          {list.map((w) => (
+            <li key={w.id} className="lmap-warning" style={{ borderColor: WARNING_COLOR[w.level] }} title={w.description}>
+              <strong>{w.event}</strong> <span className="lmap-dim">{WARNING_LABEL[w.level]}</span>
+              <br />
+              {span.format(new Date(w.onset))} bis {span.format(new Date(w.expires))}
+            </li>
+          ))}
+        </ul>
+      ) : source?.fetchedAt ? (
+        <p className="lmap-dim">Keine Unwetterwarnung</p>
+      ) : reason ? null : (
+        <p className="lmap-dim">wird geladen …</p>
+      )}
+      {reason ? (
+        <p className="spanel-warn">
+          {reason}
+          {source?.fetchedAt ? ` · Stand ${formatTime(source.fetchedAt)}` : ''}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function PointDetails({ point, onClose }: { point: HazardPoint; onClose: () => void }) {
+  const { kind, item } = point;
+  const rows: [string, string][] =
+    kind === 'quake'
+      ? [
+          ['Zeit', `${span.format(new Date(item.at))} (${relativeAge(item.at, Date.now())})`],
+          ['Tiefe', item.depthKm === null ? '–' : `${count(Math.round(item.depthKm))} km`],
+        ]
+      : [
+          ['Messwert', dose(item.value)],
+          ['Einordnung', item.value > RADIATION_USUAL_MAX ? 'über dem üblichen Bereich' : 'üblicher Bereich'],
+          ['Stand', `${formatTime(item.at)} Uhr`],
+        ];
+  return (
+    <div className="lmap-detail">
+      <button type="button" className="lmap-btn lmap-detail-close" aria-label="Auswahl aufheben" onClick={onClose}>
+        ×
+      </button>
+      <h3 className="lmap-detail-name">{kind === 'quake' ? `Beben ${mag(item.magnitude)}` : item.name}</h3>
+      <dl>
+        {[...rows, ['Entfernung', `${distanceKm(HOME, item).toFixed(0)} km`]].map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

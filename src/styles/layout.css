@@ -840,21 +840,16 @@
   opacity: 1;
 }
 
-/* ── Wetterspalte ─────────────────────────────────────────────────────
-   Platte oben links, rechts daneben bleibt die Stadt frei; Ticker und
-   Vorschau liegen unten über die volle Panelbreite. Die Spalte ist selbst
-   ein Container, alle Größen (cqi) darin beziehen sich auf ihre Breite. */
+/* ── Aufbau des Stadtfensters ─────────────────────────────────────────────────────
+   Oben links die Felder Uhr, Wetter und Rhein, daneben die Lagekarte, unten
+   Köln Live, Vorschau und Control Center (Rahmen in panels.css). Die linke
+   Spalte ist ein Container: Größen in cqi beziehen sich auf ihre Breite. */
 
 .viewport {
+  --view-pad: clamp(0.6rem, 1.6vw, 1.5rem);
   display: grid;
   grid-template-columns: clamp(16rem, 25cqi, 23rem) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
-}
-/* Platte oben links, nur so hoch wie ihr Inhalt */
-.viewport > .readout {
-  grid-column: 1;
-  grid-row: 1;
-  align-self: start;
 }
 /* Untere Zone über die volle Breite, halbiert: links Köln-Ticker über der
    Vorschau, rechts das Control Center – beide unten bündig */
@@ -864,147 +859,33 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: stretch;
-  gap: clamp(0.6rem, 1.4cqi, 1.25rem);
-  margin: 0 clamp(0.75rem, 2cqi, 1.75rem) clamp(0.75rem, 2cqi, 1.75rem);
+  gap: 0.5rem;
+  margin: 0 var(--view-pad) var(--view-pad);
 }
 .base-feeds {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  gap: 0.5rem;
   min-width: 0;
 }
-.base-feeds > .ticker {
-  margin: 0 0 0.375rem;
-}
-/* Die Vorschau füllt die Resthöhe, damit links und rechts (Control Center) unten
-   gleich hoch abschließen; die Tage strecken sich mit und zentrieren ihren Inhalt. */
-.base-feeds > .tape {
-  flex: 1 1 auto;
+/* Offene Vorschau und offenes Control Center schließen oben und unten bündig ab;
+   eingeklappt bleibt nur die Titelzeile am unteren Rand. */
+.base-feeds > .tape[data-open='true'],
+.viewport-base > .cc[data-open='true'] {
   display: flex;
   flex-direction: column;
-  margin: 0;
 }
-.base-feeds > .tape > .tape-days {
+.base-feeds > .tape[data-open='true'] {
   flex: 1 1 auto;
 }
-.base-feeds .tape-day {
-  align-content: center;
-  justify-content: center;
+:is(.tape, .cc)[data-open='true'] > .spanel-fold {
+  flex: 1 1 auto;
+}
+.viewport-base > .cc[data-open='false'] {
+  align-self: end;
 }
 
-/* Rahmen im Stadtbild: getöntes Glas statt deckender Metallplatte, damit das Bild
-   durchscheint. Leichte Unschärfe dahinter hält die Schrift lesbar; der Metallrahmen
-   bleibt als Andeutung. Schatten per box-shadow, weil filter die Unschärfe aufheben würde. */
-.viewport .readout,
-.viewport .plate,
-.viewport .cc {
-  --glass-a: 0.3;
-  background: linear-gradient(180deg, rgba(6, 12, 17, calc(var(--glass-a) + 0.06)) 0%, rgba(6, 12, 17, var(--glass-a)) 100%);
-  -webkit-backdrop-filter: blur(4px) saturate(1.15);
-  backdrop-filter: blur(4px) saturate(1.15);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 0 8px rgba(0, 0, 0, 0.45);
-  filter: none;
-  box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.3),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-.viewport .readout::after,
-.viewport .plate::before,
-.viewport .cc::before {
-  opacity: 0.25;
-}
-/* Helle Szenen (Morgen, Tag): etwas dichteres Glas, sonst wird die Schrift blass */
-.viewport:has(.city:is([data-time='tag'], [data-time='morgen'])) :is(.readout, .plate, .cc) {
-  --glass-a: 0.4;
-}
-/* Ticker-Schiene ebenfalls zurücknehmen */
-.viewport .ticker::before {
-  opacity: 0.6;
-}
-
-/* Rahmen wie Hacker News und Vorschauleiste: Metallfläche mit 9-Slice-Rahmen,
-   gleicher Randabstand wie die Vorschau. --side-pad bewusst in rem, weil die
-   Spalte selbst Container ist (cqi im eigenen padding hieße Panelbreite). */
-.readout {
-  --side-pad: 1.5rem;
-  --side-rule: rgba(244, 236, 219, 0.16);
-  --side-gap: clamp(0.6rem, 2.4vh, 1.4rem);
-  --clock-h: min(30cqi, 11vh);
-
-  container-type: inline-size;
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  margin: clamp(0.75rem, 2cqi, 1.75rem) 0 clamp(0.75rem, 2cqi, 1.75rem) clamp(0.75rem, 2cqi, 1.75rem);
-  padding: 1.25rem var(--side-pad) 1rem;
-  background: var(--surface);
-  border-radius: 8px;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-.readout::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border: 16px solid transparent;
-  border-image: var(--frame) 12% stretch;
-  pointer-events: none;
-}
-
-/* Kopf: Sektor und Ort links, Datum rechts */
-.side-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--s-3);
-  padding-bottom: clamp(0.6rem, 4cqi, 0.9rem);
-  border-bottom: 2px solid var(--scene-amber);
-  font-size: clamp(1rem, 6.4cqi, 1.4rem);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.readout-place {
-  min-width: 0;
-  font-size: inherit;
-  font-weight: 500;
-  line-height: 1.1;
-  color: var(--scene-ink);
-}
-.readout-sec {
-  font-weight: 400;
-  color: var(--scene-ink-faint);
-}
-/* Überschrift erhält nach dem Login nur programmatisch Fokus (tabindex=-1) */
-.readout-place:focus,
-.readout-place:focus-visible {
-  outline: none;
-}
-.readout-date {
-  flex: none;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  color: var(--scene-ink-dim);
-}
-
-/* Blöcke, getrennt durch kurze Linien */
-.side-block {
-  position: relative;
-  padding-block: var(--side-gap);
-}
-.side-block + .side-block::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 36%;
-  height: 1px;
-  background: var(--side-rule);
-}
 /* Uhr mit Live-Marke und Sekunden */
 .clock-row {
   display: flex;
@@ -1202,27 +1083,6 @@
 }
 
 /* Rheinpegel */
-.rhine-headline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.4em;
-  font-size: clamp(1.2rem, 8cqi, 1.75rem);
-  font-weight: 400;
-  line-height: 1.1;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.rhine-icon {
-  align-self: center;
-  font-size: 0.9em;
-}
-.rhine-name {
-  color: var(--scene-ink);
-}
-.rhine-level {
-  font-variant-numeric: tabular-nums;
-}
 .rhine-trend {
   color: var(--scene-ink-dim);
 }
@@ -1235,10 +1095,6 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--scene-amber);
-}
-/* Hoch- bzw. Niedrigwasser: Pegel in Amber, Zustand steht als Text in .rhine-flag */
-.rhine:is([data-state='high'], [data-state='low']) .rhine-level {
   color: var(--scene-amber);
 }
 .rhine-spark {
@@ -1280,36 +1136,6 @@
 }
 .rhine-stale {
   color: #ffc14d;
-}
-
-/* Fuß: Quelle und Messzeit */
-.side-foot {
-  padding-top: clamp(0.6rem, 4cqi, 0.9rem);
-  border-top: 1px solid var(--side-rule);
-}
-.fetch-status {
-  font-size: clamp(0.85rem, 5cqi, 1.05rem);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--scene-ink-faint);
-}
-
-/* Rahmenfläche aus dem Grafikpaket: Metall dahinter, transparenter 9-Slice-Rahmen
-   (panel-frame.webp, border-image-slice 12 %, ca. 16 px breit) darüber. */
-.plate {
-  position: relative;
-  isolation: isolate;
-  background: var(--surface);
-  border-radius: 8px;
-}
-.plate::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border: 16px solid transparent;
-  border-image: var(--frame) 12% stretch;
-  pointer-events: none;
 }
 
 /* Veraltet – überall gleich: Orange-Fläche mit Warnsymbol und Text */
@@ -1367,10 +1193,16 @@
 /* ── Vorschauleiste ───────────────────────────────────────────────────── */
 
 .tape {
-  margin: auto clamp(0.75rem, 2cqi, 1.75rem) clamp(0.75rem, 2cqi, 1.75rem);
   container-type: inline-size;
-  padding: 5px 10px;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
+}
+.tape .spanel-body {
+  display: grid;
+  align-content: center;
+  padding-inline: 0.3rem;
+}
+.tape .spanel-body::before,
+.tape .spanel-body::after {
+  height: 0.2rem;
 }
 .tape-days {
   display: grid;
@@ -1643,40 +1475,19 @@
    Kennzahlen links und Speicherbalken rechts nebeneinander */
 .cc {
   container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  padding: 0.35rem 1rem 0.4rem;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
 }
 /* Gleiche Höhe wie die linke Hälfte: Inhalt vertikal mittig */
-.cc > .cc-body,
-.cc > .feed-wait,
-.cc > .feed-error {
-  flex: 1;
+.cc .spanel-body {
+  display: grid;
   align-content: center;
 }
-.cc > .panel-head {
-  padding: 0 0.3rem 0.2rem;
-  border-bottom-width: 1px;
+.cc .spanel-body::before,
+.cc .spanel-body::after {
+  height: 0.3rem;
 }
-.cc .panel-title {
-  font-size: clamp(0.72rem, 0.65rem + 0.2vw, 0.85rem);
-}
-.cc .slashes {
-  transform: scale(0.8);
-  transform-origin: left center;
-}
-.cc > .stale {
-  margin-top: var(--s-1);
-}
-.cc > .feed-wait,
-.cc > .feed-error {
-  padding: var(--s-2) 0.3rem 0.1rem;
+.cc :is(.feed-wait, .feed-error) {
+  padding: 0;
   font-size: var(--fs-sm);
-}
-.cc-time {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 .cc-body {
@@ -1684,7 +1495,6 @@
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   align-items: center;
   gap: var(--s-3);
-  padding: 0.3rem 0.3rem 0;
 }
 /* Drei Kennzahlen nebeneinander, getrennt durch feine Linien */
 .cc-kpis {
@@ -1996,10 +1806,6 @@
 
 /* Niedrige Desktopfenster: Wetterpanel etwas kompakter */
 @media (min-width: 1101px) and (max-height: 820px) {
-  .readout {
-    --clock-h: min(28cqi, 10vh);
-    --side-gap: clamp(0.45rem, 1.8vh, 0.9rem);
-  }
   .tape-day {
     padding-block: 0.45rem;
   }
@@ -2079,11 +1885,6 @@
   .viewport {
     display: flex;
     flex-direction: column;
-  }
-  .viewport > .readout {
-    --clock-h: min(22cqi, 6rem);
-    align-self: stretch;
-    margin: clamp(0.75rem, 2cqi, 1.75rem);
   }
   /* Platz für die Stadt zwischen Anzeige und unterer Zone; dort alles untereinander */
   .viewport-base {

@@ -1,10 +1,12 @@
 import type { RhinePayload } from '../../shared/types';
 import { formatTime } from '../format';
-import { WaveIcon } from './Icons';
+import type { PanelState } from '../panels';
+import { ScenePanel } from './ScenePanel';
 
 interface Props {
   data: RhinePayload | null;
   error: string | null;
+  panel: PanelState;
 }
 
 const TREND = {
@@ -15,18 +17,14 @@ const TREND = {
 
 const meters = (cm: number) => (cm / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Wasserstand am Pegel Köln als Block in der Wetterspalte: Pegel, Trend, 48-h-Verlauf, Fakten. */
-export function RhineCapsule({ data, error }: Props) {
+/** Wasserstand am Pegel Köln: Pegel und Trend in der Titelzeile, darunter 48-h-Verlauf und Fakten. */
+export function RhineCapsule({ data, error, panel }: Props) {
   if (!data) {
     if (!error) return null;
     return (
-      <div className="side-block rhine" data-state="error" role="group" aria-labelledby="rhine-title">
-        <h2 id="rhine-title" className="rhine-headline">
-          <WaveIcon className="rhine-icon" />
-          <span className="rhine-name">Rhein</span>
-        </h2>
+      <ScenePanel id="rhine-title" className="side-rhine" title="Rhein" name="Rhein" panel={panel} meta={<span className="spanel-warn">Fehler</span>}>
         <p className="rhine-detail">Pegel nicht abrufbar: {error}</p>
-      </div>
+      </ScenePanel>
     );
   }
 
@@ -48,17 +46,25 @@ export function RhineCapsule({ data, error }: Props) {
   if (data.dischargeM3s !== null) facts.push(`${Math.round(data.dischargeM3s).toLocaleString('de-DE')} m³/s`);
 
   return (
-    <div className="side-block rhine" data-state={state} role="group" aria-labelledby="rhine-title">
-      <h2 id="rhine-title" className="rhine-headline">
-        <span className="rhine-name">
-          Rhein <span aria-hidden="true">//</span>
-        </span>
-        <span className="rhine-level">{meters(data.levelCm)} m</span>
-        <span className="rhine-trend" data-trend={data.trend} title={trend.text}>
-          <span aria-hidden="true">{trend.arrow}</span>
-          <span className="sr-only">{trend.text}</span>
-        </span>
-      </h2>
+    <ScenePanel
+      id="rhine-title"
+      className="side-rhine"
+      title="Rhein"
+      name="Rhein"
+      panel={panel}
+      meta={
+        <>
+          {flag && !panel.open ? <span className="spanel-warn">{flag}</span> : null}
+          <strong className="rhine-level" data-state={state}>
+            {meters(data.levelCm)} m
+          </strong>
+          <span className="rhine-trend" data-trend={data.trend} title={trend.text}>
+            <span aria-hidden="true">{trend.arrow}</span>
+            <span className="sr-only">{trend.text}</span>
+          </span>
+        </>
+      }
+    >
       {flag ? <p className="rhine-flag">{flag}</p> : null}
       <Sparkline data={data} />
       <p className="rhine-detail">
@@ -72,7 +78,7 @@ export function RhineCapsule({ data, error }: Props) {
           <>Stand {formatTime(data.measuredAt)}</>
         )}
       </p>
-    </div>
+    </ScenePanel>
   );
 }
 

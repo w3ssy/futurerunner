@@ -1,72 +1,11 @@
 /* ── Köln-Ticker: Laufband im n-tv-Stil unten im Stadtbild ─────────────────
-   Grafikpaket: ticker-rail.webp (2156 × 106, 9-Slice, Endkappen 56 px,
-   Rahmen oben/unten 22 px) als Schiene hinter dem Band, ticker-badge.webp
-   (650 × 127) als Amber-Plakette für „Köln Live“. Alle Texte sind HTML.
-   Feste, dunkle Farben in beiden Modi – das Band liegt immer auf dem
-   nächtlichen Stadtbild. Außenkanten wie die Wettervorschau (.tape). */
+   Rahmen und Titelzeile kommen aus panels.css; das Band läuft in der Titelzeile. */
 
 .ticker {
   --ticker-ink: #f3ecdf;
   --ticker-dim: #b9b0a0;
   --ticker-amber: #ff9a2e;
   --ticker-ivory: #fff0d5;
-
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  /* Schiene 38 px: Rahmen oben/unten 8 px, Endkappen 20 px (Maßstab 38/106).
-     Dazwischen liegt die Glasfläche mit 22 px Höhe – Plakette, Status und
-     Pausentaste bleiben vollständig darauf, mit Luft zu den Endkappen. */
-  --rail-y: 8px;
-  --rail-x: 20px;
-  --rail-gap: 5px;
-  min-height: 38px;
-  height: 38px;
-  padding: 0 calc(var(--rail-x) + var(--rail-gap));
-  margin: auto clamp(0.75rem, 2cqi, 1.75rem) var(--s-2);
-  font-family: var(--f-text);
-  color: var(--ticker-ink);
-}
-/* Der Schlagschatten hängt an der Schiene, nicht an .ticker: Sonst müsste der
-   Browser ihn in jedem Frame des laufenden Bands neu berechnen. */
-.ticker::before {
-  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  pointer-events: none;
-  border: solid transparent;
-  border-width: var(--rail-y) var(--rail-x);
-  border-image: url('../assets/design/ticker-rail.webp') 22 56 22 56 fill stretch;
-}
-/* Ticker übernimmt das „nach unten schieben“ der Vorschau */
-.ticker + .tape {
-  margin-top: 0;
-}
-
-/* ── Plakette „Köln Live“ ── */
-.ticker-badge {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-width: 124px;
-  height: 22px;
-  padding-inline: 11px 19px;
-  font-family: var(--f-text);
-  font-size: 0.95rem;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: var(--ticker-ivory);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
-  background: url('../assets/design/ticker-badge.webp') center / 100% 100% no-repeat;
 }
 
 /* LED: grün pulsierend = aktuell, amber = veraltet, rot = Fehler, grau = lädt.
@@ -105,7 +44,6 @@
   display: flex;
   align-items: center;
   align-self: stretch;
-  margin-block: var(--rail-y);
   overflow: hidden;
   mask-image: linear-gradient(90deg, transparent, #000 1rem, #000 calc(100% - 1.25rem), transparent);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 1rem, #000 calc(100% - 1.25rem), transparent);
@@ -119,7 +57,7 @@
 /* Anhalten: Pausentaste, Maus über dem Text, Tastaturfokus */
 .ticker[data-paused] .ticker-track,
 .ticker-window:hover .ticker-track,
-.ticker:focus-within .ticker-track {
+.ticker-window:focus-within .ticker-track {
   animation-play-state: paused;
 }
 @keyframes ticker-run {
@@ -275,28 +213,8 @@
   outline-offset: 2px;
 }
 
-/* Schmal: Plakette kompakter, Uhrzeit des Abrufs weicht – „Veraltet“ bleibt */
+/* Schmal: Uhrzeit des Abrufs weicht – „Veraltet“ bleibt */
 @media (max-width: 780px) {
-  .ticker {
-    --rail-gap: 3px;
-    gap: 0.45rem;
-  }
-  .ticker-badge {
-    min-width: 70px;
-    height: 22px;
-    padding-inline: 8px 15px;
-    font-size: 0.85rem;
-    letter-spacing: 0.08em;
-  }
-  /* „Live“ nur noch für Screenreader – mehr Platz für den Lauftext */
-  .ticker-badge-live {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
   .ticker-status {
     padding-left: 0.45rem;
   }
