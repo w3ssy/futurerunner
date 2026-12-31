@@ -101,6 +101,14 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Das Band hält an, solange die Maus darauf liegt oder ein Link den Fokus hat. Bei „Bewegung reduzieren“ steht es still und lässt sich seitlich scrollen.
 - Cache 5 Minuten. Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/ticker` mit 503.
 
+## Live-Karte (Luftraum)
+
+- Miniatur oben rechts im Stadtbild; ein Klick öffnet die Karte im ganzen Stadtfenster. Dort: Ziehen, Mausrad oder zwei Finger, Tasten `+` `−` `0` und Pfeile, `Esc` schließt. Die verdeckte Stadtszene pausiert solange.
+- Flugzeuge im Umkreis von 185 km um Köln, Farbe nach Höhe. Ein Klick zeigt Typ, Kennzeichen, Höhe, Tempo, Kurs und Entfernung. Notfallcodes (7500, 7600, 7700) erscheinen rot, als Militär gemeldete Maschinen grün. Flugzeuge am Boden und ohne ADS-B-/MLAT-Position fehlen.
+- Quelle: [adsb.lol](https://adsb.lol) (ODbL, ohne Schlüssel), nur vom Server abgefragt und höchstens alle 10 Sekunden (`AIRSPACE_CACHE_SECONDS`, mindestens 5). Die Miniatur aktualisiert alle 30, die große Karte alle 10 Sekunden; dazwischen rechnet der Browser mit Kurs und Tempo weiter, höchstens 60 Sekunden. Abschalten mit `AIRSPACE_ENABLED=false`.
+- Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/airspace` mit 503.
+- Kartengrundlage: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende (ODbL), fest in `src/assets/map/koeln-map.json`. Im Betrieb wird kein Kartenserver abgefragt. Neu erzeugen: `node scripts/build-map.mjs`.
+
 ## Orbit TV
 
 Kleiner Röhrenfernseher neben der Wetteranzeige, mit SpaceX als Hauptprogramm. Er startet stumm, lässt sich ausschalten und merkt sich Modus und Ein/Aus im Browser.

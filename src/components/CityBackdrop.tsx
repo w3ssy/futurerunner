@@ -22,6 +22,7 @@ interface Props {
   temperature?: number | null;
   rhineLevelCm?: number | null;
   flights: FlightsPayload | null;
+  paused?: boolean;
 }
 
 export function CityBackdrop(props: Props) {
@@ -37,6 +38,7 @@ export function CityBackdrop(props: Props) {
       windDirection={props.windDirection}
       temperature={props.temperature}
       flights={props.flights}
+      paused={props.paused}
     />
   );
 }

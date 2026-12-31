@@ -1,0 +1,375 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import type { Aircraft, AirspacePayload } from '../../shared/types';
+import { api } from '../api';
+import { compass, count, formatTime } from '../format';
+import { usePolling } from '../hooks';
+import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
+import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
+import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
+import { WarningIcon } from './Icons';
+
+/** Köln-Deutz, derselbe Punkt wie beim Wetter. */
+const HOME = { lat: 50.9375, lon: 6.9736 };
+const SMALL_SPAN_KM = 90;
+const LARGE_SPAN_KM = 110;
+/** So weit darf die Kartenmitte vom Standort weg (Umkreis der Flugdaten). */
+const MAX_PAN_KM = 185;
+const SMALL_POLL = 30_000;
+const LARGE_POLL = 10_000;
+const LIST_LENGTH = 8;
+
+interface Props {
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+  onExpired: () => void;
+}
+
+/** Live-Karte im Stadtfenster: klein als Übersicht, groß zum Verschieben, Zoomen und Auswählen. */
+export function LiveMap({ expanded, onExpandedChange, onExpired }: Props) {
+  // Im Hintergrund-Tab nicht weiter abfragen
+  const lastPayload = useRef<AirspacePayload | null>(null);
+  const load = useCallback(async () => {
+    if (document.hidden && lastPayload.current) return lastPayload.current;
+    return (lastPayload.current = await api.airspace());
+  }, []);
+  const { data, error } = usePolling(load, expanded ? LARGE_POLL : SMALL_POLL, onExpired);
+
+  const [map, setMap] = useState<BaseMap | null>(null);
+  const [mapError, setMapError] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const tracks = useRef(new Tracks());
+  const view = useRef<View | null>(null);
+  const size = useRef<Size>({ w: 0, h: 0 });
+  const redraw = useRef(true);
+  const live = useRef({ map, selected, expanded });
+  live.current = { map, selected, expanded };
+
+  useEffect(() => {
+    let active = true;
+    loadBaseMap().then((m) => active && setMap(m), () => active && setMapError(true));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (data) tracks.current.update(data.aircraft, Date.now());
+  }, [data]);
+  useEffect(() => {
+    redraw.current = true;
+  }, [data, map, selected]);
+
+  // Ausschnitt an die Größe anpassen; beim Wechsel klein ↔ groß neu auf Köln ausrichten
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    let fitted = false;
+    const fit = () => {
+      size.current = { w: canvas.clientWidth, h: canvas.clientHeight };
+      if (!size.current.w || !size.current.h) return;
+      if (!expanded || !fitted) view.current = viewAround(HOME, expanded ? LARGE_SPAN_KM : SMALL_SPAN_KM, size.current);
+      fitted = true;
+      redraw.current = true;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [expanded]);
+
+  // Zeichnen: Grundkarte nur bei geändertem Ausschnitt, Flugzeuge laufend
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    const ctx = canvas.getContext('2d')!;
+    const base = document.createElement('canvas');
+    const baseCtx = base.getContext('2d')!;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let baseKey = '';
+    let last = 0;
+    let raf = 0;
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick);
+      const cur = live.current;
+      if (!redraw.current && t - last < (cur.expanded && !reduced.matches ? 50 : 1000)) return;
+      const v = view.current;
+      const { w, h } = size.current;
+      if (!v || !cur.map || !w || !h) return;
+      redraw.current = false;
+      last = t;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
+      const key = [v.x, v.y, v.scale, pw, ph, cur.expanded, document.fonts.status].join();
+      if (key !== baseKey) {
+        baseKey = key;
+        for (const c of [canvas, base]) if (c.width !== pw || c.height !== ph) [c.width, c.height] = [pw, ph];
+        baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawBase(baseCtx, cur.map, v, size.current, HOME, !cur.expanded);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(base, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawHome(ctx, v, size.current);
+      tracks.current.draw(ctx, v, size.current, Date.now(), cur.selected, !cur.expanded);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // Groß: Der Rest des Stadtfensters liegt darunter und ist nicht bedienbar
+  const wasExpanded = useRef(false);
+  useEffect(() => {
+    if (!expanded) {
+      if (wasExpanded.current) openRef.current?.focus();
+      wasExpanded.current = false;
+      return;
+    }
+    wasExpanded.current = true;
+    const root = rootRef.current!;
+    const others = [...(root.parentElement?.children ?? [])].filter((el) => el !== root);
+    others.forEach((el) => el.setAttribute('inert', ''));
+    closeRef.current?.focus({ preventScroll: true });
+    root.scrollIntoView({ block: 'nearest' });
+    return () => others.forEach((el) => el.removeAttribute('inert'));
+  }, [expanded]);
+
+  const change = useCallback((next: (v: View) => View) => {
+    if (view.current) view.current = next(view.current);
+    redraw.current = true;
+  }, []);
+  const zoom = (factor: number) => change((v) => zoomAt(v, factor, size.current.w / 2, size.current.h / 2, size.current));
+  const reset = () => change(() => viewAround(HOME, LARGE_SPAN_KM, size.current));
+
+  // Mausrad braucht einen nicht-passiven Listener, sonst scrollt die Seite mit
+  useEffect(() => {
+    if (!expanded) return;
+    const canvas = canvasRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const lines = e.deltaMode === 1 ? 30 : 1;
+      change((v) => zoomAt(v, Math.exp(-e.deltaY * lines * 0.0015), e.clientX - r.left, e.clientY - r.top, size.current));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [expanded, change]);
+
+  // Ziehen mit einem, Zoomen mit zwei Fingern; ohne Bewegung ist es ein Klick
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const travelled = useRef(0);
+  function onPointerDown(e: PointerEvent<HTMLCanvasElement>) {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!pointers.current.size) travelled.current = 0;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  function onPointerMove(e: PointerEvent<HTMLCanvasElement>) {
+    const p = pointers.current.get(e.pointerId);
+    if (!p) return;
+    const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
+    travelled.current += Math.abs(dx) + Math.abs(dy);
+    const other = [...pointers.current].find(([id]) => id !== e.pointerId)?.[1];
+    if (other) {
+      const before = Math.hypot(p.x - other.x, p.y - other.y);
+      const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      const r = e.currentTarget.getBoundingClientRect();
+      const [mx, my] = [(e.clientX + other.x) / 2 - r.left, (e.clientY + other.y) / 2 - r.top];
+      if (before > 10) change((v) => zoomAt(pan(v, dx / 2, dy / 2, HOME, MAX_PAN_KM), after / before, mx, my, size.current));
+    } else if (travelled.current > 4) {
+      change((v) => pan(v, dx, dy, HOME, MAX_PAN_KM));
+    }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  function onPointerUp(e: PointerEvent<HTMLCanvasElement>) {
+    if (!pointers.current.delete(e.pointerId) || e.type !== 'pointerup') return;
+    if (travelled.current > 4 || !view.current) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setSelected(tracks.current.hit(e.clientX - r.left, e.clientY - r.top, view.current, size.current, Date.now(), e.pointerType === 'touch' ? 28 : 18));
+  }
+
+  // Am Dokument, weil der Fokus nach „Auswahl aufheben“ auf <body> fällt; andere Bereiche behalten ihre Tasten
+  const onKeyDown = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKeyDown.current = (e) => {
+    if (e.target !== document.body && !rootRef.current?.contains(e.target as Node)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = 80;
+    const move = (dx: number, dy: number) => change((v) => pan(v, dx, dy, HOME, MAX_PAN_KM));
+    const actions: Record<string, () => void> = {
+      Escape: () => onExpandedChange(false),
+      '+': () => zoom(1.5),
+      '-': () => zoom(1 / 1.5),
+      '0': reset,
+      ArrowLeft: () => move(step, 0),
+      ArrowRight: () => move(-step, 0),
+      ArrowUp: () => move(0, step),
+      ArrowDown: () => move(0, -step),
+    };
+    if (!actions[e.key]) return;
+    e.preventDefault();
+    actions[e.key]();
+  };
+  useEffect(() => {
+    if (!expanded) return;
+    const listener = (e: KeyboardEvent) => onKeyDown.current(e);
+    document.addEventListener('keydown', listener);
+    return () => document.removeEventListener('keydown', listener);
+  }, [expanded]);
+
+  const list = useMemo(() => {
+    const now = Date.now();
+    return (data?.aircraft ?? []).map((a) => ({ a, km: distanceKm(HOME, moved(a, now)) })).sort((x, y) => x.km - y.km);
+  }, [data]);
+  const chosen = list.find((x) => x.a.id === selected) ?? null;
+  const alerts = list.filter((x) => x.a.emergency);
+  const problem = mapError ? 'Karte konnte nicht geladen werden' : data?.stale ? data.staleReason : error;
+
+  return (
+    <section ref={rootRef} className="lmap" data-expanded={expanded} aria-labelledby="lmap-title">
+      <canvas
+        ref={canvasRef}
+        className="lmap-canvas"
+        aria-hidden="true"
+        {...(expanded ? { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } : {})}
+      />
+      <header className="lmap-head">
+        <h2 id="lmap-title" className="lmap-title">
+          Luftraum{expanded ? ' Köln' : ''}
+        </h2>
+        <p className="lmap-count">
+          {data ? `${count(data.aircraft.length)} Flugzeuge` : problem ? '–' : 'lädt …'}
+          {expanded && data ? <span className="lmap-dim"> · Stand {formatTime(data.fetchedAt)}</span> : null}
+        </p>
+        {expanded ? (
+          <button ref={closeRef} type="button" className="lmap-btn lmap-close" onClick={() => onExpandedChange(false)}>
+            Schließen
+          </button>
+        ) : null}
+      </header>
+      {problem ? (
+        <p className="lmap-problem" role="status">
+          <WarningIcon /> {data?.stale ? `Veraltet · ${problem}` : problem}
+        </p>
+      ) : null}
+
+      {expanded ? (
+        <>
+          <div className="lmap-zoom" role="group" aria-label="Kartenausschnitt">
+            <button type="button" className="lmap-btn" aria-label="Vergrößern" onClick={() => zoom(1.5)}>
+              +
+            </button>
+            <button type="button" className="lmap-btn" aria-label="Verkleinern" onClick={() => zoom(1 / 1.5)}>
+              −
+            </button>
+            <button type="button" className="lmap-btn" aria-label="Auf Köln zentrieren" title="Auf Köln zentrieren" onClick={reset}>
+              ⌖
+            </button>
+          </div>
+          <div className="lmap-side">
+            {alerts.length ? (
+              <p className="lmap-alert" role="alert">
+                {alerts.map(({ a }) => `${aircraftName(a)}: ${EMERGENCY_LABEL[a.emergency!]}`).join(' · ')}
+              </p>
+            ) : null}
+            {chosen ? <Details a={chosen.a} km={chosen.km} onClose={() => setSelected(null)} /> : null}
+            <h3 className="lmap-sub">Am nächsten</h3>
+            <ol className="lmap-list">
+              {list.slice(0, LIST_LENGTH).map(({ a, km }) => (
+                <li key={a.id}>
+                  <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
+                    <span className="lmap-row-name">{aircraftName(a)}</span>
+                    <span className="lmap-dim">{a.type ?? ''}</span>
+                    <span className="lmap-row-km">{km.toFixed(0)} km</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <ul className="lmap-legend" aria-label="Flughöhe nach Farbe">
+            {(Object.keys(BAND_LABEL) as AltitudeBand[]).map((b) => (
+              <li key={b}>
+                <span className="lmap-key" style={{ background: BAND_COLOR[b] }} /> {BAND_LABEL[b]}
+              </li>
+            ))}
+            <li>
+              <span className="lmap-key lmap-key--mil" /> Militär
+            </li>
+          </ul>
+        </>
+      ) : (
+        <button ref={openRef} type="button" className="lmap-open" aria-label="Luftraumkarte groß öffnen" onClick={() => onExpandedChange(true)}>
+          <span aria-hidden="true">⤢</span>
+        </button>
+      )}
+      <p className="lmap-credit">
+        {expanded ? (
+          <>
+            Flugdaten{' '}
+            <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">
+              adsb.lol
+            </a>{' '}
+            (ODbL) · Karte{' '}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+              © OpenStreetMap-Mitwirkende
+            </a>
+          </>
+        ) : (
+          '© OpenStreetMap · adsb.lol'
+        )}
+      </p>
+    </section>
+  );
+}
+
+function Details({ a, km, onClose }: { a: Aircraft; km: number; onClose: () => void }) {
+  const climb = a.verticalMs > 1.5 ? '↗ steigt' : a.verticalMs < -1.5 ? '↘ sinkt' : '→ hält Höhe';
+  return (
+    <div className="lmap-detail">
+      <button type="button" className="lmap-btn lmap-detail-close" aria-label="Auswahl aufheben" onClick={onClose}>
+        ×
+      </button>
+      <h3 className="lmap-detail-name">{aircraftName(a)}</h3>
+      <p className="lmap-dim">
+        {typeName(a.type)}
+        {a.registration ? ` · ${a.registration}` : ''}
+        {a.military ? ' · Militär' : ''}
+      </p>
+      <dl>
+        <div>
+          <dt>Höhe</dt>
+          <dd>
+            {count(a.altM)} m <span className="lmap-dim">{climb}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Tempo</dt>
+          <dd>{count(Math.round(a.speedMs * 3.6))} km/h</dd>
+        </div>
+        <div>
+          <dt>Kurs</dt>
+          <dd>
+            {compass(a.trackDeg)} <span className="lmap-dim">{Math.round(a.trackDeg)}°</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Entfernung</dt>
+          <dd>{km.toFixed(0)} km</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function drawHome(ctx: CanvasRenderingContext2D, v: View, size: Size) {
+  const [x, y] = toScreen(HOME, v, size);
+  ctx.strokeStyle = '#ff9a2e';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, 4, 0, Math.PI * 2);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    ctx.moveTo(x + dx * 4, y + dy * 4);
+    ctx.lineTo(x + dx * 9, y + dy * 9);
+  }
+  ctx.stroke();
+}

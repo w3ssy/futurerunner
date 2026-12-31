@@ -57,6 +57,17 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
+  /** Luftraum für die Live-Karte (adsb.lol). */
+  airspace: {
+    enabled: boolean;
+    baseUrl: string;
+    lat: number;
+    lon: number;
+    radiusNm: number;
+    cacheTtlMs: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  };
   ticker: {
     feedUrl: string;
     cacheTtlMs: number;
@@ -219,6 +230,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
         ) * 1000,
       retryAfterFailureMs: num(env.FLIGHTS_RETRY_SECONDS, 300, problems, 'FLIGHTS_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.FLIGHTS_TIMEOUT_SECONDS, 10, problems, 'FLIGHTS_TIMEOUT_SECONDS', 1) * 1000,
+    },
+    airspace: {
+      enabled: bool(env.AIRSPACE_ENABLED, true),
+      baseUrl: (env.ADSB_API_URL?.trim() || 'https://api.adsb.lol/v2').replace(/\/+$/, ''),
+      lat: 50.9375,
+      lon: 6.9736,
+      // ca. 185 km – so weit reicht auch die Kartengrundlage
+      radiusNm: 100,
+      cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 10, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
+      retryAfterFailureMs: num(env.AIRSPACE_RETRY_SECONDS, 60, problems, 'AIRSPACE_RETRY_SECONDS', 30) * 1000,
+      timeoutMs: num(env.AIRSPACE_TIMEOUT_SECONDS, 10, problems, 'AIRSPACE_TIMEOUT_SECONDS', 1) * 1000,
     },
     ticker: {
       feedUrl: env.TICKER_FEED_URL?.trim() || 'https://feed.ksta.de/feed/rss/koeln/index.rss',

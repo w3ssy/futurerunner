@@ -9,6 +9,7 @@ import { ForecastTape } from './ForecastTape';
 import { KoelnTicker } from './KoelnTicker';
 import { NewsFeed } from './NewsFeed';
 import { ControlCenter } from './ControlCenter';
+import { LiveMap } from './LiveMap';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
 import { KeyIcon, PowerIcon, SunMoonIcon } from './Icons';
@@ -52,6 +53,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [history, setHistory] = useState<MetricRef | null>(null);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const closeHistory = useCallback(() => setHistory(null), []);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -146,6 +148,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
               temperature={weather.data?.current.temperature ?? null}
               rhineLevelCm={rhine.data?.levelCm ?? null}
               flights={flights.data}
+              paused={mapExpanded}
             />
             <div className="viewport-veil" />
           </div>
@@ -158,6 +161,7 @@ export function Dashboard({ expiresAt, theme, onToggleTheme, onExpired, onLogged
             onRefresh={weather.refresh}
             rhine={{ data: rhine.data, error: rhine.error }}
           />
+          <LiveMap expanded={mapExpanded} onExpandedChange={setMapExpanded} onExpired={onExpired} />
           {/* Untere Zone: links Köln-Ticker über der Vorschau, rechts das Control Center (je 50 %) */}
           <div className="viewport-base">
             <div className="base-feeds">

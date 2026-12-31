@@ -1,0 +1,151 @@
+import type { Aircraft } from '../../shared/types';
+import { LabelSpace } from './baseMap';
+import { altitudeBand, distanceKm, moved, pxPerKm, toScreen, type AltitudeBand, type LatLon, type Size, type View } from './geo';
+
+export const BAND_COLOR: Record<AltitudeBand, string> = { low: '#ff9a2e', mid: '#f2ead8', high: '#7fc9e6' };
+export const BAND_LABEL: Record<AltitudeBand, string> = { low: 'unter 3.000 m', mid: '3.000–8.000 m', high: 'über 8.000 m' };
+const ALERT = '#ff6b52';
+const MILITARY = '#b6e07a';
+export const EMERGENCY_LABEL = { hijack: 'Entführung (7500)', radio: 'Funkausfall (7600)', emergency: 'Notfall (7700)' } as const;
+
+const TRAIL_MS = 5 * 60_000;
+/** Ein neuer Messwert verschiebt das Symbol weich statt sprunghaft. */
+const SETTLE_MS = 1500;
+const MAX_SETTLE_KM = 6;
+
+interface Track {
+  a: Aircraft;
+  trail: { p: LatLon; t: number }[];
+  offset: LatLon;
+  since: number;
+}
+
+/** Merkt sich Flugzeuge zwischen den Abrufen: Spur und weicher Übergang auf neue Messwerte. */
+export class Tracks {
+  private readonly map = new Map<string, Track>();
+
+  update(list: Aircraft[], now: number) {
+    const seen = new Set<string>();
+    for (const a of list) {
+      seen.add(a.id);
+      const old = this.map.get(a.id);
+      if (!old) {
+        this.map.set(a.id, { a, trail: [{ p: { lat: a.lat, lon: a.lon }, t: Date.parse(a.at) }], offset: { lat: 0, lon: 0 }, since: 0 });
+        continue;
+      }
+      if (old.a.at === a.at) continue;
+      const shown = this.position(old, now);
+      const next = moved(a, now);
+      old.offset = distanceKm(shown, next) < MAX_SETTLE_KM ? { lat: shown.lat - next.lat, lon: shown.lon - next.lon } : { lat: 0, lon: 0 };
+      old.since = now;
+      old.a = a;
+      old.trail.push({ p: { lat: a.lat, lon: a.lon }, t: Date.parse(a.at) });
+      old.trail = old.trail.filter((q) => now - q.t < TRAIL_MS);
+    }
+    for (const id of this.map.keys()) if (!seen.has(id)) this.map.delete(id);
+  }
+
+  private position(t: Track, now: number): LatLon {
+    const p = moved(t.a, now);
+    const k = Math.max(0, 1 - (now - t.since) / SETTLE_MS) ** 2;
+    return { lat: p.lat + t.offset.lat * k, lon: p.lon + t.offset.lon * k };
+  }
+
+  draw(ctx: CanvasRenderingContext2D, v: View, size: Size, now: number, selected: string | null, compact: boolean) {
+    const labels = new LabelSpace();
+    const labelAll = !compact && pxPerKm(v) > 4;
+    // Ausgewählte und auffällige zuletzt zeichnen, dafür zuerst beschriften
+    const weight = (t: Track) => (t.a.id === selected ? 3 : t.a.emergency ? 2 : t.a.military ? 1 : 0);
+    const items = [...this.map.values()].map((t) => ({ t, pos: toScreen(this.position(t, now), v, size) }));
+    items.sort((a, b) => weight(a.t) - weight(b.t));
+
+    for (const { t, pos: [x, y] } of items) {
+      const { a } = t;
+      if (x < -200 || y < -200 || x > size.w + 200 || y > size.h + 200) continue;
+      const isSelected = a.id === selected;
+      const color = a.emergency ? ALERT : a.military ? MILITARY : BAND_COLOR[altitudeBand(a.altM)];
+
+      if (!compact) {
+        ctx.beginPath();
+        t.trail.forEach((q, i) => {
+          const [qx, qy] = toScreen(q.p, v, size);
+          if (i) ctx.lineTo(qx, qy);
+          else ctx.moveTo(qx, qy);
+        });
+        ctx.lineTo(x, y);
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = isSelected ? 0.9 : 0.35;
+        ctx.lineWidth = isSelected ? 2 : 1.2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.save();
+      ctx.translate(x, y);
+      if (isSelected || a.emergency) {
+        ctx.beginPath();
+        ctx.arc(0, 0, a.emergency ? 14 + 4 * Math.sin(now / 250) : 15, 0, Math.PI * 2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.rotate((a.trackDeg * Math.PI) / 180);
+      ctx.scale(compact ? 0.55 : 1, compact ? 0.55 : 1);
+      plane(ctx);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(3, 8, 11, 0.9)';
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+    }
+    if (compact) return;
+
+    ctx.font = '500 12px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(3, 8, 11, 0.85)';
+    for (const { t, pos: [x, y] } of items.reverse()) {
+      if (!labelAll && !weight(t)) continue;
+      const text = aircraftName(t.a);
+      if (!labels.claim(x + 12, y - 8, ctx.measureText(text).width + 4, 16)) continue;
+      ctx.strokeText(text, x + 13, y);
+      ctx.fillStyle = t.a.emergency ? ALERT : t.a.military ? MILITARY : '#f4ecdb';
+      ctx.fillText(text, x + 13, y);
+    }
+  }
+
+  /** Flugzeug am nächsten zum Punkt, höchstens reach Bildpunkte entfernt. */
+  hit(px: number, py: number, v: View, size: Size, now: number, reach: number): string | null {
+    let best: string | null = null;
+    let min = reach;
+    for (const t of this.map.values()) {
+      const [x, y] = toScreen(this.position(t, now), v, size);
+      const d = Math.hypot(x - px, y - py);
+      if (d < min) [min, best] = [d, t.a.id];
+    }
+    return best;
+  }
+}
+
+/** Umriss von oben, Nase nach Norden. */
+function plane(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath();
+  for (const [x, y] of [[0, -9], [1.6, -5.5], [1.6, -2], [9, 3], [9, 5], [1.6, 2.6], [1.1, 6.4], [3.6, 8.4], [3.6, 9.6], [0, 8.6]]) ctx.lineTo(x, y);
+  for (const [x, y] of [[-3.6, 9.6], [-3.6, 8.4], [-1.1, 6.4], [-1.6, 2.6], [-9, 5], [-9, 3], [-1.6, -2], [-1.6, -5.5]]) ctx.lineTo(x, y);
+  ctx.closePath();
+}
+
+export const aircraftName = (a: Aircraft) => a.callsign ?? a.registration ?? a.id.replace('~', '').toUpperCase();
+
+const TYPES: Record<string, string> = {
+  A20N: 'Airbus A320neo', A21N: 'Airbus A321neo', A306: 'Airbus A300-600', A319: 'Airbus A319', A320: 'Airbus A320', A321: 'Airbus A321',
+  A332: 'Airbus A330-200', A333: 'Airbus A330-300', A339: 'Airbus A330-900neo', A343: 'Airbus A340-300', A346: 'Airbus A340-600',
+  A359: 'Airbus A350-900', A35K: 'Airbus A350-1000', A388: 'Airbus A380', A400: 'Airbus A400M', B38M: 'Boeing 737 MAX 8',
+  B734: 'Boeing 737-400', B737: 'Boeing 737-700', B738: 'Boeing 737-800', B739: 'Boeing 737-900', B744: 'Boeing 747-400', B748: 'Boeing 747-8',
+  B752: 'Boeing 757-200', B763: 'Boeing 767-300', B772: 'Boeing 777-200', B77L: 'Boeing 777F', B77W: 'Boeing 777-300ER', B788: 'Boeing 787-8',
+  B789: 'Boeing 787-9', B78X: 'Boeing 787-10', AT76: 'ATR 72', BCS1: 'Airbus A220-100', BCS3: 'Airbus A220-300', C172: 'Cessna 172',
+  CRJ9: 'Bombardier CRJ900', E190: 'Embraer E190', E195: 'Embraer E195', E295: 'Embraer E195-E2', EC35: 'Airbus H135', EC45: 'Airbus H145', MD11: 'McDonnell Douglas MD-11',
+};
+export const typeName = (type: string | null) => (type ? TYPES[type] ?? type : 'unbekannter Typ');

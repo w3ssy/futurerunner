@@ -23,6 +23,8 @@ export interface LivingSceneProps {
   temperature?: number | null;
   /** Echte Flugzeuge über Köln (optional). */
   flights?: FlightsPayload | null;
+  /** Verdeckt (z. B. von der großen Karte): letztes Bild bleibt stehen, nichts wird gezeichnet. */
+  paused?: boolean;
   /** Zeitraffer beim Laden erlauben. */
   intro?: boolean;
   /** Batman-Suchscheinwerfer am Nachthimmel ('auto' = gelegentlich nachts, 'on' = immer nachts, 'off' = aus). */
@@ -82,6 +84,7 @@ export function LivingScene({
   windDirection,
   temperature = null,
   flights = null,
+  paused = false,
   intro: allowIntro = true,
   batMode: batModeProp,
 }: LivingSceneProps) {
@@ -149,6 +152,7 @@ export function LivingScene({
     event: cityEvent,
     fadeMs,
     batMode,
+    paused,
   });
   latestRef.current = {
     sceneTime,
@@ -164,6 +168,7 @@ export function LivingScene({
     event: cityEvent,
     fadeMs,
     batMode,
+    paused,
   };
 
   // Aktuelle Überblendung A → B
@@ -294,7 +299,7 @@ export function LivingScene({
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      if (document.hidden || !readySignaled) {
+      if (document.hidden || !readySignaled || latestRef.current.paused) {
         lastNow = now;
         return;
       }

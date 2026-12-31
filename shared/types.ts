@@ -395,3 +395,37 @@ export interface TvPayload {
   launches: { fetchedAt: string | null; stale: boolean; staleReason: string | null };
   generatedAt: string;
 }
+
+// ── Luftraum (Live-Karte) ────────────────────────────────────────────────
+
+export interface Aircraft {
+  /** ICAO-24-Bit-Adresse (hex). */
+  id: string;
+  callsign: string | null;
+  /** Kennzeichen, z. B. „D-AIZC“. */
+  registration: string | null;
+  /** ICAO-Typkürzel, z. B. „A20N“. */
+  type: string | null;
+  lat: number;
+  lon: number;
+  altM: number;
+  speedMs: number;
+  /** Kurs in Grad (0 = Nord, im Uhrzeigersinn). */
+  trackDeg: number;
+  verticalMs: number;
+  military: boolean;
+  /** Notfall-Transpondercode, sonst null. */
+  emergency: 'hijack' | 'radio' | 'emergency' | null;
+  /** Zeitpunkt der Position. */
+  at: string;
+}
+
+export interface AirspacePayload {
+  source: string;
+  /** Mittelpunkt und Umkreis der Abfrage. */
+  center: { lat: number; lon: number; radiusKm: number };
+  aircraft: Aircraft[];
+  fetchedAt: string;
+  stale: boolean;
+  staleReason: string | null;
+}

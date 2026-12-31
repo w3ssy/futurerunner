@@ -1,0 +1,349 @@
+/* ── Live-Karte im Stadtfenster ────────────────────────────────────────────
+   Klein: Übersicht oben rechts. Groß: füllt das ganze Stadtfenster.
+   Die Karte bleibt wie die Szene immer dunkel, auch im Tagmodus. */
+
+.lmap {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+  /* so flach, dass das DEUTZ-Schild darunter frei bleibt */
+  width: clamp(12rem, 18.5cqi, 17rem);
+  aspect-ratio: 3 / 2;
+  margin: clamp(0.75rem, 2cqi, 1.75rem);
+  overflow: hidden;
+  color: var(--scene-ink);
+  background: #071015;
+  border: 1px solid #45606e;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.lmap[data-expanded='true'] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  /* sonst gilt inset nur für die Rasterzelle der Miniatur */
+  grid-area: auto;
+  place-self: stretch;
+  width: auto;
+  aspect-ratio: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  animation: lmap-in 0.25s var(--ease);
+}
+@keyframes lmap-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+.lmap-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lmap[data-expanded='true'] .lmap-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.lmap[data-expanded='true'] .lmap-canvas:active {
+  cursor: grabbing;
+}
+
+.lmap-head {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: 0.3rem 0.6rem;
+  background: linear-gradient(180deg, rgba(3, 8, 11, 0.9), rgba(3, 8, 11, 0.55));
+  pointer-events: none;
+}
+.lmap-title {
+  font-family: var(--f-display);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.lmap-count {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.lmap-dim {
+  color: var(--scene-ink-faint);
+}
+.lmap[data-expanded='true'] .lmap-head {
+  align-items: center;
+  gap: var(--s-4);
+  padding: 0.6rem 1rem;
+}
+.lmap[data-expanded='true'] .lmap-title {
+  font-size: 1rem;
+}
+.lmap[data-expanded='true'] .lmap-count {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.lmap-close {
+  margin-left: auto;
+}
+
+.lmap-btn {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0 0.8rem;
+  border: 1px solid rgba(244, 236, 219, 0.35);
+  border-radius: var(--radius);
+  background: rgba(6, 12, 17, 0.88);
+  font: inherit;
+  font-weight: 600;
+  color: var(--scene-ink);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.lmap-btn:hover {
+  border-color: #ff9a2e;
+  color: #ffab55;
+}
+/* Ganze Miniatur ist die Schaltfläche */
+.lmap-open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: #ffab55;
+  cursor: pointer;
+}
+.lmap-open:hover {
+  box-shadow: inset 0 0 0 2px #ff9a2e;
+}
+.lmap-open:focus-visible {
+  outline-offset: -3px;
+}
+
+.lmap-problem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: fit-content;
+  margin: 0.4rem 0.6rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius);
+  background: rgba(6, 12, 17, 0.88);
+  font-size: var(--fs-xs);
+  color: #ffab55;
+}
+
+.lmap-zoom {
+  position: absolute;
+  left: 1rem;
+  top: 4.25rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.lmap-zoom .lmap-btn {
+  padding: 0;
+  font-size: 1.25rem;
+}
+.lmap-side {
+  position: absolute;
+  right: 1rem;
+  top: 4.25rem;
+  width: 17rem;
+  max-height: calc(100% - 7.5rem);
+  overflow-y: auto;
+  padding: 0.75rem;
+  border: 1px solid rgba(244, 236, 219, 0.18);
+  border-radius: 6px;
+  background: rgba(6, 12, 17, 0.88);
+}
+.lmap-sub {
+  margin-bottom: 0.25rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--scene-ink-faint);
+}
+.lmap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lmap-row {
+  display: grid;
+  grid-template-columns: 1fr 3rem 3.75rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.lmap-row:hover {
+  background: rgba(244, 236, 219, 0.08);
+}
+.lmap-row[aria-pressed='true'] {
+  background: rgba(255, 154, 46, 0.2);
+}
+.lmap-row-name {
+  font-family: var(--f-mono);
+  font-size: var(--fs-xs);
+}
+.lmap-row-km {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.lmap-alert {
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #ff6b52;
+  border-radius: var(--radius);
+  font-weight: 600;
+  color: #ff9b88;
+}
+.lmap-detail {
+  position: relative;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(244, 236, 219, 0.18);
+}
+.lmap-detail-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+}
+.lmap-detail-name {
+  font-family: var(--f-mono);
+  font-size: var(--fs-lg);
+  font-weight: 500;
+}
+.lmap-detail dl {
+  margin: 0.5rem 0 0;
+}
+.lmap-detail dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.lmap-detail dt {
+  color: var(--scene-ink-faint);
+}
+.lmap-detail dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.lmap-legend {
+  position: absolute;
+  left: 1rem;
+  bottom: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  list-style: none;
+  border-radius: var(--radius);
+  background: rgba(6, 12, 17, 0.8);
+  font-size: var(--fs-xs);
+}
+.lmap-key {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+}
+.lmap-key--mil {
+  background: #b6e07a;
+}
+.lmap-credit {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--scene-ink-faint);
+  text-shadow: 0 1px 2px #000;
+}
+.lmap[data-expanded='true'] .lmap-credit {
+  left: auto;
+  right: 1rem;
+  bottom: 0.75rem;
+  font-size: var(--fs-xs);
+}
+.lmap-credit a {
+  color: inherit;
+}
+
+/* Schmal: Miniatur im Fluss, groß mit Liste am unteren Rand */
+@media (max-width: 780px) {
+  .lmap {
+    align-self: flex-end;
+    width: 12rem;
+    margin-block: 0;
+  }
+  .lmap[data-expanded='true'] {
+    bottom: auto;
+    height: min(100%, 85dvh);
+  }
+  .lmap:not([data-expanded='true']) + .viewport-base {
+    margin-top: calc(max(12rem, 62cqi) - 9rem);
+  }
+  .lmap .lmap-title {
+    font-size: 0.7rem;
+  }
+  .lmap[data-expanded='true'] .lmap-title {
+    font-size: 0.8rem;
+  }
+  .lmap-count .lmap-dim {
+    display: none;
+  }
+  /* Mit Auswahl nur die Einzelheiten zeigen, damit von der Karte genug bleibt */
+  .lmap-detail ~ * {
+    display: none;
+  }
+  .lmap-detail {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .lmap-side {
+    top: auto;
+    left: 1rem;
+    bottom: 5.5rem;
+    width: auto;
+    max-height: 38%;
+  }
+  .lmap-legend {
+    right: 1rem;
+    bottom: 2.25rem;
+    gap: 0 0.7rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lmap[data-expanded='true'] {
+    animation: none;
+  }
+}

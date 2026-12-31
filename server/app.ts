@@ -14,6 +14,7 @@ import { TickerService, TickerUnavailableError } from './ticker.js';
 import { RhineService, RhineUnavailableError } from './rhine.js';
 import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
+import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
 import { createSocialService, type SocialService } from './social.js';
 import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
 import type { ApiError, SessionInfo, StatsPayload } from '../shared/types.js';
@@ -91,6 +92,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     ? new ControlCenterService({ ...config.controlCenter, fetchImpl: deps.fetchImpl, now, log: app.log })
     : null;
   const flights = config.flights.enabled ? new FlightsService({ ...config.flights, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
+  const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const social = deps.socialService ?? createSocialService(
       config.socialDemoMode,
       { cacheTtlMs: config.social.cacheTtlMs, retryAfterFailureMs: config.social.retryAfterFailureMs, now, log: app.log },
@@ -398,6 +400,18 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       } catch (err) {
         if (err instanceof FlightsUnavailableError) {
           return apiError(reply, 503, { error: 'flights_unavailable', message: err.message });
+        }
+        throw err;
+      }
+    });
+
+    priv.get('/api/airspace', async (_req, reply) => {
+      if (!airspace) return apiError(reply, 404, { error: 'airspace_disabled', message: 'Die Luftraumkarte ist abgeschaltet' });
+      try {
+        return await airspace.get();
+      } catch (err) {
+        if (err instanceof AirspaceUnavailableError) {
+          return apiError(reply, 503, { error: 'airspace_unavailable', message: err.message });
         }
         throw err;
       }
