@@ -223,6 +223,21 @@
 .lmap-warning + .lmap-warning {
   margin-top: 0.4rem;
 }
+.lmap-warning-btn {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.lmap-warning-btn:hover strong,
+.lmap-warning-btn[aria-pressed='true'] strong {
+  color: #ffc98f;
+}
 .lmap-sub {
   margin-bottom: 0.25rem;
   font-size: var(--fs-xs);
@@ -289,6 +304,26 @@
   font-family: var(--f-mono);
   font-size: var(--fs-lg);
   font-weight: 500;
+}
+.lmap-detail-name--text {
+  padding-right: 2.25rem;
+  font-family: var(--f-text);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.lmap-detail h4 {
+  margin-top: 0.6rem;
+}
+.lmap-text {
+  line-height: 1.3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.lmap-link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: #ffab55;
 }
 .lmap-detail dl {
   margin: 0.5rem 0 0;

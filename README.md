@@ -117,11 +117,13 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 | --- | --- | --- |
 | Flugzeuge | [adsb.lol](https://adsb.lol) (ODbL) | 10 s |
 | Unwetterwarnungen (nur Deutschland) | [DWD](https://www.dwd.de) GeoServer | 5 min |
+| NINA-Warnungen: Katastrophenschutz, KATWARN, BIWAPP, Hochwasser, Polizei | [BBK](https://warnung.bund.de) | 2 min |
 | Erdbeben der letzten 30 Tage | [EMSC](https://www.seismicportal.eu) | 5 min |
 | Strahlung (Gamma-Ortsdosisleistung, Stundenmittel) | [BfS](https://odlinfo.bfs.de) | 20 min |
 
 - Warnflächen sind gefüllt, solange die Warnung gilt; angekündigte haben nur einen gestrichelten Rand. „Warnungen für Köln“ listet, was Köln-Deutz betrifft. Im kleinen Feld erscheinen Warnungen erst ab Stufe 2.
-- `/api/hazards` liefert die drei Quellen mit eigenem Stand: Fällt eine aus, zeigt nur ihre Ebene „Fehler“, der letzte Stand bleibt sichtbar. Abschalten mit `HAZARDS_ENABLED=false`.
+- **NINA** ([server/nina.ts](server/nina.ts)) steht für Brände, Gefahrstoffe, Bombenfunde, Ausfälle von Strom oder Wasser, Hochwasser und Zivilschutz. Ein Klick auf Fläche oder Dreieck zeigt Verhaltenshinweise und Meldung. „Warnungen für Köln“ nennt auch NINA-Warnungen im Umkreis von 10 km. In der Titelzeile des kleinen Felds steht, was in Deutz gilt, aus dem Umkreis nur „Gefahr“ und „Extreme Gefahr“. Unwetter und Entwarnungen aus NINA werden weggelassen. Fehlt ein Teil der Daten, steht dort „NINA unvollständig“.
+- `/api/hazards` liefert die vier Quellen mit eigenem Stand: Fällt eine aus, zeigt nur ihre Ebene „Fehler“, der letzte Stand bleibt sichtbar. Abschalten mit `HAZARDS_ENABLED=false`.
 - Die Karte ersetzt keine amtliche Warn-App.
 - Flugzeuge im Umkreis von 185 km um Köln, Farbe nach Höhe. Ein Klick zeigt Typ, Kennzeichen, Höhe, Tempo, Kurs und Entfernung. Notfallcodes (7500, 7600, 7700) erscheinen rot, als Militär gemeldete Maschinen grün. Flugzeuge am Boden und ohne ADS-B-/MLAT-Position fehlen.
 - Quelle: [adsb.lol](https://adsb.lol) (ODbL, ohne Schlüssel), nur vom Server abgefragt und höchstens alle 10 Sekunden (`AIRSPACE_CACHE_SECONDS`, mindestens 5). Die Miniatur aktualisiert alle 30, die große Karte alle 10 Sekunden; dazwischen rechnet der Browser mit Kurs und Tempo weiter, höchstens 60 Sekunden. Abschalten mit `AIRSPACE_ENABLED=false`.

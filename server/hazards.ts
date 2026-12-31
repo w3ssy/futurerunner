@@ -1,9 +1,12 @@
-import type { Earthquake, HazardSource, HazardsPayload, RadiationStation, WeatherWarning } from '../shared/types.js';
+import type { CivilWarning, Earthquake, HazardSource, HazardsPayload, RadiationStation, WeatherWarning } from '../shared/types.js';
+import { features, iso, num, polygonsOf, str } from './geojson.js';
+import { IncompleteError, NinaLoader } from './nina.js';
 
 export interface HazardsOptions {
   dwdUrl: string;
   emscUrl: string;
   bfsUrl: string;
+  ninaUrl: string;
   /** Ausschnitt [Süd, West, Nord, Ost] – so groß wie die Kartengrundlage. */
   bbox: [number, number, number, number];
   retryAfterFailureMs: number;
@@ -16,42 +19,9 @@ export interface HazardsOptions {
 const QUAKE_DAYS = 30;
 const MINUTE = 60_000;
 
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
-const iso = (v: unknown): string | null => {
-  const t = typeof v === 'string' ? Date.parse(v) : NaN;
-  return Number.isNaN(t) ? null : new Date(t).toISOString();
-};
-
-interface Feature {
-  id?: unknown;
-  geometry?: { type?: unknown; coordinates?: unknown } | null;
-  properties?: Record<string, unknown> | null;
-}
-/** Wirft bei fremdem Format, damit ein Umbau der Quelle nicht wie „keine Meldungen“ aussieht. */
-function features(input: unknown): Feature[] {
-  const list = (input as { features?: unknown } | null)?.features;
-  if (!Array.isArray(list)) throw new Error('Unerwartetes Format');
-  return list.filter((f): f is Feature => !!f && typeof f === 'object');
-}
-
 const LEVELS: Record<string, WeatherWarning['level']> = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
 /** „SCHWERE STURMBÖEN“ → „Schwere Sturmböen“ */
 const titleCase = (s: string) => s.toLocaleLowerCase('de-DE').replace(/(^|[\s/-])(\p{L})/gu, (_m, sep: string, c: string) => sep + c.toLocaleUpperCase('de-DE'));
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
-
-function ring(points: unknown): number[] {
-  const out: number[] = [];
-  if (!Array.isArray(points)) return out;
-  for (const p of points as unknown[]) {
-    const lon = Array.isArray(p) ? num(p[0]) : null;
-    const lat = Array.isArray(p) ? num(p[1]) : null;
-    if (lat === null || lon === null) continue;
-    const [a, o] = [r3(lat), r3(lon)];
-    if (out.at(-2) !== a || out.at(-1) !== o) out.push(a, o);
-  }
-  return out;
-}
 
 /** DWD-Warnungen (GeoServer, dwd:Warnungen_Gemeinden_vereinigt). Gleiche Warnung in mehreren Gebieten wird zusammengefasst. */
 export function parseWarnings(input: unknown, now: number): WeatherWarning[] {
@@ -64,11 +34,7 @@ export function parseWarnings(input: unknown, now: number): WeatherWarning[] {
     const expires = iso(p.EXPIRES);
     if (!event || !level || !onset || !expires || Date.parse(expires) <= now) continue;
     if (p.STATUS !== 'Actual' || p.MSGTYPE === 'Cancel') continue;
-    const c = f.geometry?.coordinates;
-    const polygons = f.geometry?.type === 'Polygon' ? [c] : f.geometry?.type === 'MultiPolygon' && Array.isArray(c) ? c : [];
-    const areas = (polygons as unknown[])
-      .map((poly) => (Array.isArray(poly) ? poly.map(ring).filter((r) => r.length >= 6) : []))
-      .filter((poly) => poly.length);
+    const areas = polygonsOf(f.geometry, 3);
     if (!areas.length) continue;
     const id = [event, level, onset, expires].join('|');
     const known = out.get(id);
@@ -119,8 +85,7 @@ class Source<T> {
   constructor(
     private readonly provider: string,
     private readonly ttlMs: number,
-    private readonly url: () => string,
-    private readonly parse: (body: unknown) => T[],
+    private readonly load: () => Promise<T[]>,
     private readonly o: HazardsOptions & { fetchImpl: typeof fetch; now: () => number },
   ) {}
 
@@ -138,25 +103,25 @@ class Source<T> {
   }
 
   private async refresh() {
-    this.o.log?.info({ provider: this.provider, requests: 1 }, 'Externer Abruf');
+    this.o.log?.info({ provider: this.provider }, 'Externer Abruf');
     try {
-      const res = await this.o.fetchImpl(this.url(), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(this.o.timeoutMs) });
-      // EMSC antwortet mit 204, wenn es im Zeitraum kein Beben gab
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      this.items = res.status === 204 ? [] : this.parse(await res.json());
+      this.items = await this.load();
       this.at = this.o.now();
       this.failure = null;
     } catch (err) {
       const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      this.failure = { at: this.o.now(), reason: `${this.provider} ${timedOut ? 'antwortet nicht rechtzeitig' : 'nicht erreichbar'}` };
+      const partial = err instanceof IncompleteError;
+      if (partial) this.items = err.items as T[];
+      this.failure = { at: this.o.now(), reason: `${this.provider} ${partial ? 'unvollständig' : timedOut ? 'antwortet nicht rechtzeitig' : 'nicht erreichbar'}` };
       this.o.log?.warn({ provider: this.provider, err: String(err) }, 'Lagedaten-Abruf fehlgeschlagen');
     }
   }
 }
 
-/** Unwetterwarnungen, Erdbeben und Strahlungsmesswerte rund um Köln; holt nur auf Anfrage. */
+/** Unwetter- und NINA-Warnungen, Erdbeben und Strahlungsmesswerte rund um Köln; holt nur auf Anfrage. */
 export class HazardsService {
   private readonly warnings: Source<WeatherWarning>;
+  private readonly nina: Source<CivilWarning>;
   private readonly quakes: Source<Earthquake>;
   private readonly radiation: Source<RadiationStation>;
   private readonly now: () => number;
@@ -165,33 +130,43 @@ export class HazardsService {
     const now = (this.now = opts.now ?? Date.now);
     const o = { ...opts, now, fetchImpl: opts.fetchImpl ?? fetch };
     const [s, w, n, e] = opts.bbox;
+    const json = <T,>(url: () => string, parse: (body: unknown) => T[]) => async () => {
+      const res = await o.fetchImpl(url(), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(opts.timeoutMs) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // EMSC antwortet mit 204, wenn es im Zeitraum kein Beben gab
+      return res.status === 204 ? [] : parse(await res.json());
+    };
     const wfs = (url: string, version: string, type: string, bbox: string) =>
       `${url}?${new URLSearchParams({ service: 'WFS', version, request: 'GetFeature', typeName: type, outputFormat: 'application/json', bbox })}`;
     this.warnings = new Source(
       'DWD',
       5 * MINUTE,
-      () => wfs(opts.dwdUrl, '2.0.0', 'dwd:Warnungen_Gemeinden_vereinigt', `${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326`),
-      (b) => parseWarnings(b, now()),
+      json(() => wfs(opts.dwdUrl, '2.0.0', 'dwd:Warnungen_Gemeinden_vereinigt', `${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326`), (b) => parseWarnings(b, now())),
       o,
     );
+    const nina = new NinaLoader({ url: opts.ninaUrl, bbox: opts.bbox, timeoutMs: opts.timeoutMs, fetchImpl: o.fetchImpl, now });
+    this.nina = new Source('NINA', 2 * MINUTE, () => nina.load(), o);
     this.quakes = new Source(
       'EMSC',
       5 * MINUTE,
-      () =>
-        `${opts.emscUrl}?${new URLSearchParams({
-          format: 'json', limit: '300', minlat: `${s}`, maxlat: `${n}`, minlon: `${w}`, maxlon: `${e}`,
-          start: new Date(now() - QUAKE_DAYS * 24 * 60 * MINUTE).toISOString().slice(0, 10),
-        })}`,
-      parseQuakes,
+      json(
+        () =>
+          `${opts.emscUrl}?${new URLSearchParams({
+            format: 'json', limit: '300', minlat: `${s}`, maxlat: `${n}`, minlon: `${w}`, maxlon: `${e}`,
+            start: new Date(now() - QUAKE_DAYS * 24 * 60 * MINUTE).toISOString().slice(0, 10),
+          })}`,
+        parseQuakes,
+      ),
       o,
     );
     // Stundenmittel – öfter als alle 20 Minuten abzurufen bringt nichts
-    this.radiation = new Source('BfS', 20 * MINUTE, () => wfs(opts.bfsUrl, '1.1.0', 'opendata:odlinfo_odl_1h_latest', `${w},${s},${e},${n},EPSG:4326`), parseRadiation, o);
+    this.radiation = new Source('BfS', 20 * MINUTE, json(() => wfs(opts.bfsUrl, '1.1.0', 'opendata:odlinfo_odl_1h_latest', `${w},${s},${e},${n},EPSG:4326`), parseRadiation), o);
   }
 
   async get(): Promise<HazardsPayload> {
-    const [warnings, quakes, radiation] = await Promise.all([this.warnings.get(), this.quakes.get(), this.radiation.get()]);
+    const [warnings, nina, quakes, radiation] = await Promise.all([this.warnings.get(), this.nina.get(), this.quakes.get(), this.radiation.get()]);
     // Zwischen zwei Abrufen abgelaufene Warnungen nicht mehr zeigen
-    return { warnings: { ...warnings, items: warnings.items.filter((x) => Date.parse(x.expires) > this.now()) }, quakes, radiation };
+    const valid = (x: { expires: string | null }) => !x.expires || Date.parse(x.expires) > this.now();
+    return { warnings: { ...warnings, items: warnings.items.filter(valid) }, nina: { ...nina, items: nina.items.filter(valid) }, quakes, radiation };
   }
 }

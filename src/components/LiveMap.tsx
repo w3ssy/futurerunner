@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { Aircraft, AirspacePayload, HazardSource, WeatherWarning } from '../../shared/types';
+import type { Aircraft, AirspacePayload, CivilWarning, HazardsPayload, HazardSource } from '../../shared/types';
 import { api } from '../api';
 import { compass, count, formatTime, relativeAge } from '../format';
 import { usePolling } from '../hooks';
 import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
 import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
-import { dose, drawPoints, drawWarnings, hazardPoints, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
-import { LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers } from '../map/layers';
+import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarnings, hazardPoints, hitCivil, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
+import { civilNear, LAYERS, parseLayers, RADIATION_USUAL_MAX, warningsAt, type LayerId, type Layers, type NearWarning } from '../map/layers';
 import type { PanelState } from '../panels';
 import { distanceKm, moved, pan, toScreen, viewAround, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
@@ -20,7 +20,8 @@ const LARGE_SPAN_KM = 110;
 const MAX_PAN_KM = 185;
 const SMALL_POLL = 30_000;
 const LARGE_POLL = 10_000;
-const HAZARD_POLL = 5 * 60_000;
+/** NINA-Warnungen sind eilig; der Server holt die übrigen Quellen seltener. */
+const HAZARD_POLL = 2 * 60_000;
 const LIST_LENGTH = 6;
 const LAYER_KEY = 'fr-map-layers';
 
@@ -146,6 +147,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       ctx.drawImage(base, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawHome(ctx, v, size.current);
+      if (cur.layers.nina && cur.hazards) drawCivil(ctx, cur.hazards.nina.items, v, size.current, !cur.expanded, cur.selected);
       if (cur.hazards) drawPoints(ctx, cur.hazards, cur.layers, v, size.current, !cur.expanded, cur.selected);
       if (cur.layers.flights) tracks.current.draw(ctx, v, size.current, now, cur.selected, !cur.expanded);
     };
@@ -192,6 +194,8 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   }, [expanded, change]);
 
   const points = useMemo(() => hazardPoints(hazards, layers), [hazards, layers]);
+  const civil = layers.nina ? hazards?.nina.items ?? [] : [];
+  const civilChosen = civil.find((w) => w.id === selected) ?? null;
   const point = points.find((p) => p.item.id === selected) ?? null;
 
   // Ziehen mit einem, Zoomen mit zwei Fingern; ohne Bewegung ist es ein Klick
@@ -227,7 +231,9 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     const [px, py] = [e.clientX - r.left, e.clientY - r.top];
     const reach = e.pointerType === 'touch' ? 28 : 18;
     const flight = layers.flights ? tracks.current.hit(px, py, view.current, size.current, Date.now(), reach) : null;
-    setSelected(flight ?? hitPoint(points, px, py, view.current, size.current, reach));
+    setSelected(
+      flight ?? hitPoint(points, px, py, view.current, size.current, reach) ?? hitCivil(civil, px, py, view.current, size.current, reach),
+    );
   }
 
   // Am Dokument, weil der Fokus nach „Auswahl aufheben“ auf <body> fällt; andere Bereiche behalten ihre Tasten
@@ -267,11 +273,14 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   const flightProblem = !layers.flights ? null : data?.stale ? `Veraltet · ${data.staleReason}` : error;
   const problem = mapError ? 'Karte konnte nicht geladen werden' : flightProblem;
   const local = layers.warnings ? warningsAt(hazards, HOME) : [];
+  const civilLocal = useMemo(() => (layers.nina ? civilNear(hazards, HOME) : []), [hazards, layers.nina]);
+  // Titelzeile: alles, was hier gilt, aus der Umgebung nur Gefahr. DWD-Stufe 1 kommt fast täglich vor und steht nur in der großen Karte
+  const headline = civilLocal.find((x) => x.km === 0 || x.w.level >= 3)?.w.title ?? (local[0]?.level >= 2 ? local[0].event : null);
   const shown = data ? `${count(data.aircraft.length)} Flüge` : flightProblem ? '–' : 'lädt …';
   /** Anzahl bzw. Störung je Ebene für die Schalter. */
   const layerInfo = (id: LayerId): { text: string; failed: boolean } | null => {
     if (id === 'flights') return { text: data ? count(data.aircraft.length) : flightProblem ? 'Fehler' : '…', failed: Boolean(flightProblem) };
-    if (id !== 'warnings' && id !== 'quakes' && id !== 'radiation') return null;
+    if (id !== 'warnings' && id !== 'nina' && id !== 'quakes' && id !== 'radiation') return null;
     const src: HazardSource<unknown> | undefined = hazards?.[id];
     const reason = src?.error ?? (hazards ? null : hazardError);
     return { text: src?.fetchedAt ? count(src.items.length) : reason ? 'Fehler' : '…', failed: Boolean(reason) };
@@ -308,8 +317,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
           name="Lagekarte"
           panel={panel}
           meta={
-            // Stufe 1 kommt fast täglich vor und steht nur in der großen Karte
-            local[0]?.level >= 2 ? <span className="spanel-warn">{local[0].event}</span> : layers.flights ? shown : null
+            headline ? <span className="spanel-warn" title={headline}>{headline}</span> : layers.flights ? shown : null
           }
           actions={
             <button ref={openRef} type="button" className="spanel-action" aria-label="Lagekarte groß öffnen" title="Groß öffnen" onClick={() => onExpandedChange(true)}>
@@ -332,7 +340,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             <WarningIcon /> {problem}
           </p>
         ) : null}
-        {expanded ? null : <p className="lmap-credit">© OpenStreetMap · adsb.lol · DWD</p>}
+        {expanded ? null : <p className="lmap-credit">© OpenStreetMap · adsb.lol · DWD · BBK</p>}
       </div>
 
       {expanded ? (
@@ -379,7 +387,10 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             ) : null}
             {chosen ? <Details a={chosen.a} km={chosen.km} onClose={() => setSelected(null)} /> : null}
             {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
-            {layers.warnings ? <LocalWarnings list={local} source={hazards?.warnings ?? null} error={hazardError} /> : null}
+            {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
+            {layers.warnings || layers.nina ? (
+              <LocalWarnings hazards={hazards} error={hazardError} layers={layers} weather={local} civil={civilLocal} selected={selected} onSelect={setSelected} />
+            ) : null}
             {layers.flights ? (
               <div className="lmap-near">
                 <h3 className="lmap-sub">Nächste Flugzeuge</h3>
@@ -414,7 +425,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">
               adsb.lol
             </a>{' '}
-            (ODbL) · DWD · EMSC · BfS · Karte{' '}
+            (ODbL) · DWD · BBK (NINA) · EMSC · BfS · Karte{' '}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
               © OpenStreetMap-Mitwirkende
             </a>
@@ -426,33 +437,86 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
 }
 
 const span = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
 
-/** Warnungen, die Köln-Deutz betreffen. „Keine“ nur, wenn der DWD wirklich geantwortet hat. */
-function LocalWarnings({ list, source, error }: { list: WeatherWarning[]; source: HazardSource<WeatherWarning> | null; error: string | null }) {
-  const reason = source ? source.error : error;
+const period = (from: string, to: string | null) =>
+  to ? `${span.format(new Date(from))} bis ${span.format(new Date(to))}` : `seit ${day.format(new Date(from))}, bis auf Weiteres`;
+
+interface LocalWarningsProps {
+  hazards: HazardsPayload | null;
+  error: string | null;
+  layers: Layers;
+  weather: ReturnType<typeof warningsAt>;
+  civil: NearWarning[];
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+}
+
+/** Warnungen für Köln-Deutz und NINA-Warnungen im Umkreis. „Keine“ nur, wenn die Quelle wirklich geantwortet hat. */
+function LocalWarnings({ hazards, error, layers, weather, civil, selected, onSelect }: LocalWarningsProps) {
+  const status = (source: HazardSource<unknown> | undefined, empty: boolean, none: string) => {
+    const reason = source ? source.error : error;
+    if (reason) return <p className="spanel-warn">{reason}{source?.fetchedAt ? ` · Stand ${formatTime(source.fetchedAt)}` : ''}</p>;
+    if (!source?.fetchedAt) return <p className="lmap-dim">wird geladen …</p>;
+    return empty ? <p className="lmap-dim">{none}</p> : null;
+  };
   return (
     <div className="lmap-warnings">
       <h3 className="lmap-sub">Warnungen für Köln</h3>
-      {list.length ? (
-        <ul className="lmap-list">
-          {list.map((w) => (
-            <li key={w.id} className="lmap-warning" style={{ borderColor: WARNING_COLOR[w.level] }} title={w.description}>
-              <strong>{w.event}</strong> <span className="lmap-dim">{WARNING_LABEL[w.level]}</span>
+      <ul className="lmap-list">
+        {civil.map(({ w, km }) => (
+          <li key={w.id} className="lmap-warning" style={{ borderColor: CIVIL_COLOR[w.level] }}>
+            <button type="button" className="lmap-warning-btn" aria-pressed={w.id === selected} onClick={() => onSelect(w.id === selected ? null : w.id)}>
+              <strong>{w.title}</strong>
               <br />
-              {span.format(new Date(w.onset))} bis {span.format(new Date(w.expires))}
-            </li>
-          ))}
-        </ul>
-      ) : source?.fetchedAt ? (
-        <p className="lmap-dim">Keine Unwetterwarnung</p>
-      ) : reason ? null : (
-        <p className="lmap-dim">wird geladen …</p>
-      )}
-      {reason ? (
-        <p className="spanel-warn">
-          {reason}
-          {source?.fetchedAt ? ` · Stand ${formatTime(source.fetchedAt)}` : ''}
-        </p>
+              <span className="lmap-dim">
+                NINA · {CIVIL_LABEL[w.level]}
+                {km ? ` · ${km < 1 ? 'unter 1' : Math.round(km)} km entfernt` : ''}
+              </span>
+            </button>
+          </li>
+        ))}
+        {weather.map((w) => (
+          <li key={w.id} className="lmap-warning" style={{ borderColor: WARNING_COLOR[w.level] }} title={w.description}>
+            <strong>{w.event}</strong> <span className="lmap-dim">{WARNING_LABEL[w.level]}</span>
+            <br />
+            {period(w.onset, w.expires)}
+          </li>
+        ))}
+      </ul>
+      {layers.nina ? status(hazards?.nina, !civil.length, 'Keine NINA-Warnung') : null}
+      {layers.warnings ? status(hazards?.warnings, !weather.length, 'Keine Unwetterwarnung') : null}
+    </div>
+  );
+}
+
+function CivilDetails({ w, onClose }: { w: CivilWarning; onClose: () => void }) {
+  return (
+    <div className="lmap-detail">
+      <button type="button" className="lmap-btn lmap-detail-close" aria-label="Auswahl aufheben" onClick={onClose}>
+        ×
+      </button>
+      <h3 className="lmap-detail-name lmap-detail-name--text">{w.title}</h3>
+      <p>
+        <strong style={{ color: CIVIL_COLOR[w.level] }}>{CIVIL_LABEL[w.level]}</strong> <span className="lmap-dim">{period(w.onset, w.expires)}</span>
+      </p>
+      <p className="lmap-dim">{w.sender}</p>
+      {w.instruction ? (
+        <>
+          <h4 className="lmap-sub">Was tun</h4>
+          <p className="lmap-text">{w.instruction}</p>
+        </>
+      ) : null}
+      {w.description ? (
+        <>
+          <h4 className="lmap-sub">Meldung</h4>
+          <p className="lmap-text">{w.description}</p>
+        </>
+      ) : null}
+      {w.web ? (
+        <a className="lmap-link" href={w.web} target="_blank" rel="noopener noreferrer">
+          Mehr beim Absender
+        </a>
       ) : null}
     </div>
   );

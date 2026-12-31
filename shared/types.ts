@@ -454,6 +454,23 @@ export interface WeatherWarning {
   areas: number[][][];
 }
 
+/** Warnung des Bevölkerungsschutzes aus dem Datenbestand der Warn-App NINA. */
+export interface CivilWarning {
+  id: string;
+  title: string;
+  /** 1 Gefahreninformation, 2 Warnung, 3 Gefahr, 4 extreme Gefahr. */
+  level: 1 | 2 | 3 | 4;
+  onset: string;
+  /** null = gilt, bis die Behörde sie aufhebt. */
+  expires: string | null;
+  sender: string;
+  description: string | null;
+  instruction: string | null;
+  web: string | null;
+  /** wie bei WeatherWarning */
+  areas: number[][][];
+}
+
 export interface Earthquake {
   id: string;
   lat: number;
@@ -475,6 +492,7 @@ export interface RadiationStation {
 
 export interface HazardsPayload {
   warnings: HazardSource<WeatherWarning>;
+  nina: HazardSource<CivilWarning>;
   quakes: HazardSource<Earthquake>;
   radiation: HazardSource<RadiationStation>;
 }

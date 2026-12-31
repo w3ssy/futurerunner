@@ -35,20 +35,21 @@ test('Beben und Strahlung: nur Erdbeben und Stationen in Betrieb', () => {
 test('Lagedaten: Quellen sind unabhängig, werden gecacht und melden Ausfälle', async () => {
   let now = NOW;
   let down = false;
-  const calls: Record<string, number> = { dwd: 0, emsc: 0, bfs: 0 };
+  const calls: Record<string, number> = { dwd: 0, emsc: 0, bfs: 0, nina: 0 };
   const fetchImpl = (async (url: string | URL) => {
     const key = new URL(String(url)).hostname.split('.')[0];
     calls[key]++;
     if (key === 'dwd') return down ? new Response('', { status: 500 }) : Response.json({ features: [warning()] });
     if (key === 'emsc') return new Response(null, { status: 204 });
+    if (key === 'nina') return Response.json([]);
     return Response.json({ features: [station()] });
   }) as typeof fetch;
   const svc = new HazardsService({
-    dwdUrl: 'https://dwd.test/ows', emscUrl: 'https://emsc.test/q', bfsUrl: 'https://bfs.test/ows', bbox: [49.5, 4.6, 52.4, 9.4],
+    dwdUrl: 'https://dwd.test/ows', emscUrl: 'https://emsc.test/q', bfsUrl: 'https://bfs.test/ows', ninaUrl: 'https://nina.test', bbox: [49.5, 4.6, 52.4, 9.4],
     retryAfterFailureMs: 120_000, timeoutMs: 1000, fetchImpl, now: () => now,
   });
   const [a] = await Promise.all([svc.get(), svc.get()]);
-  assert.deepEqual(calls, { dwd: 1, emsc: 1, bfs: 1 });
+  assert.deepEqual(calls, { dwd: 1, emsc: 1, bfs: 1, nina: 5 });
   assert.deepEqual([a.warnings.items.length, a.quakes.items.length, a.radiation.items.length], [1, 0, 1]);
   assert.equal(a.quakes.error, null);
 
@@ -57,7 +58,7 @@ test('Lagedaten: Quellen sind unabhängig, werden gecacht und melden Ausfälle',
   const b = await svc.get();
   assert.deepEqual([b.warnings.items.length, b.warnings.error, b.radiation.error], [1, 'DWD nicht erreichbar', null]);
   await svc.get();
-  assert.deepEqual(calls, { dwd: 2, emsc: 2, bfs: 1 });
+  assert.deepEqual(calls, { dwd: 2, emsc: 2, bfs: 1, nina: 10 });
 
   now = Date.parse('2027-01-01T14:00:01Z');
   assert.equal((await svc.get()).warnings.items.length, 0, 'abgelaufene Warnung verschwindet auch bei Ausfall');

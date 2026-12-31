@@ -68,12 +68,13 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
-  /** Weitere Kartenebenen: DWD-Warnungen, Erdbeben (EMSC), Strahlung (BfS). */
+  /** Weitere Kartenebenen: DWD- und NINA-Warnungen, Erdbeben (EMSC), Strahlung (BfS). */
   hazards: {
     enabled: boolean;
     dwdUrl: string;
     emscUrl: string;
     bfsUrl: string;
+    ninaUrl: string;
     bbox: [number, number, number, number];
     retryAfterFailureMs: number;
     timeoutMs: number;
@@ -257,6 +258,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       dwdUrl: env.DWD_WFS_URL?.trim() || 'https://maps.dwd.de/geoserver/dwd/ows',
       emscUrl: env.EMSC_API_URL?.trim() || 'https://www.seismicportal.eu/fdsnws/event/1/query',
       bfsUrl: env.BFS_WFS_URL?.trim() || 'https://www.imis.bfs.de/ogc/opendata/ows',
+      ninaUrl: env.NINA_API_URL?.trim() || 'https://warnung.bund.de/api31',
       // wie BBOX in scripts/build-map.mjs
       bbox: [49.5, 4.6, 52.4, 9.4],
       retryAfterFailureMs: num(env.HAZARDS_RETRY_SECONDS, 120, problems, 'HAZARDS_RETRY_SECONDS', 60) * 1000,
