@@ -6,7 +6,7 @@ import type { SessionInfo } from '../shared/types';
 
 const Presentation = lazy(() => import('./presentation/Presentation').then((m) => ({ default: m.Presentation })));
 
-type Phase = { kind: 'checking' } | { kind: 'anon'; notice: string | null } | { kind: 'authed'; session: SessionInfo };
+type Phase = { kind: 'checking'; problem?: string } | { kind: 'anon'; notice: string | null } | { kind: 'authed'; session: SessionInfo };
 
 const PRESENTING = location.pathname.replace(/\/$/, '') === '/praesentation';
 const EXPIRED = 'Sitzung abgelaufen. Bitte erneut anmelden.';
@@ -80,8 +80,11 @@ function PresentationApp() {
         (err: unknown) => {
           const status = err instanceof ApiRequestError ? err.status : null;
           if (status === 0 || status === 429 || (status !== null && status >= 500)) {
-            const wait = (err as ApiRequestError).body?.retryAfterSeconds;
-            timer.current = window.setTimeout(attempt, wait ? wait * 1000 : RETRY_MS);
+            const seconds = (err as ApiRequestError).body?.retryAfterSeconds ?? RETRY_MS / 1000;
+            timer.current = window.setTimeout(attempt, seconds * 1000);
+            // Vor dem ersten Bild den Grund nennen; eine laufende Präsentation zeigt ihn selbst
+            const problem = `${(err as ApiRequestError).message.replace(/\.$/, '')}. Nächster Versuch in ${seconds < 120 ? `${seconds} Sekunden` : `${Math.ceil(seconds / 60)} Minuten`}.`;
+            setPhase((p) => (p.kind === 'checking' ? { kind: 'checking', problem } : p));
             return;
           }
           // Nicht weiter probieren: Jeder falsche Schlüssel zählt auf die Login-Sperre
@@ -108,7 +111,7 @@ function PresentationApp() {
 
   if (phase.kind === 'anon') return <Login notice={phase.notice} onSuccess={(session) => setPhase({ kind: 'authed', session })} />;
   const boot = <Boot>Präsentation wird geladen …</Boot>;
-  if (phase.kind === 'checking') return boot;
+  if (phase.kind === 'checking') return phase.problem ? <Boot>{phase.problem}</Boot> : boot;
   return (
     <Suspense fallback={boot}>
       {/* Neue Sitzung: von vorn, damit alle Abfragen gleich wieder laufen */}

@@ -15,12 +15,19 @@ export class ApiRequestError extends Error {
 /** Hängende Verbindungen gelten als Fehler, sonst bliebe ein alter Stand unbemerkt. */
 const TIMEOUT_MS = 30_000;
 
+/** Wie AbortSignal.timeout, das ältere Tablets nicht kennen (Safari vor 16, Chrome vor 103). */
+function timeoutSignal(): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), TIMEOUT_MS);
+  return controller.signal;
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
       credentials: 'same-origin',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: timeoutSignal(),
       ...init,
       headers: {
         accept: 'application/json',
