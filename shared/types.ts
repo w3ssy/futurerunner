@@ -153,8 +153,12 @@ export interface StatsPayload {
   metrics: Record<string, StatsMetric>;
 }
 
+/** „display“: Wandbildschirm per Link, sieht nur die Präsentation. */
+export type SessionRole = 'full' | 'display';
+
 export interface SessionInfo {
   authenticated: true;
+  role: SessionRole;
   expiresAt: string;
   /** Zuhause auf der Lagekarte; nur mit Sitzung, damit es nicht im öffentlichen Bundle steht. */
   home: { lat: number; lon: number };

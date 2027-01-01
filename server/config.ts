@@ -11,6 +11,8 @@ export interface AppConfig {
   /** Verzeichnis für Laufzeitdaten (u. a. das in der Oberfläche geänderte Passwort). */
   dataDir: string;
   sessionSecret: string;
+  /** Schlüssel im Link für den Wandbildschirm; null = Zugang aus. */
+  displayKey: string | null;
   sessionTtlMs: number;
   cookieSecure: boolean;
   /** Fastify trustProxy: false | true | Hop-Anzahl | IP/CIDR-Liste. */
@@ -191,6 +193,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     problems.push('SESSION_SECRET fehlt oder ist kürzer als 32 Zeichen');
   }
 
+  const displayKey = env.DISPLAY_KEY?.trim() || null;
+  if (displayKey && !/^[\w-]{32,256}$/.test(displayKey)) {
+    problems.push('DISPLAY_KEY braucht 32 bis 256 Zeichen aus A–Z, a–z, 0–9, _ und - (erzeugen mit: npm run session-secret)');
+  }
+
   let publicOrigin: string | null = env.PUBLIC_ORIGIN?.trim() || null;
   if (publicOrigin) {
     try {
@@ -208,6 +215,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     passwordHash,
     dataDir: resolve(env.DATA_DIR?.trim() || 'data'),
     sessionSecret,
+    displayKey,
     sessionTtlMs: num(env.SESSION_TTL_HOURS, 12, problems, 'SESSION_TTL_HOURS', 0.01) * 3_600_000,
     cookieSecure: bool(env.COOKIE_SECURE, isProduction),
     trustProxy: parseTrustProxy(env.TRUST_PROXY),

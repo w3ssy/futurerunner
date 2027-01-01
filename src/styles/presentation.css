@@ -1,0 +1,514 @@
+/* ── Präsentation für den Wandbildschirm ───────────────────────────────────
+   Alle Größen hängen an der Grundschrift; sie wächst mit dem Fenster
+   (20px bei 1920×1080, 40px bei 3840×2160). */
+
+html:has(.show) {
+  font-size: clamp(9px, min(1.85vh, 1.04vw), 80px);
+}
+.show {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  background: #05090c;
+  color: var(--scene-ink);
+  cursor: none;
+}
+.show[data-hint] {
+  cursor: default;
+}
+
+.show-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  height: 4rem;
+  padding: 0 1.25rem;
+  background: linear-gradient(180deg, #182127, #0d1317);
+}
+.show-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  font-family: var(--f-display);
+  font-size: 1.7rem;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+}
+.show-title span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.show[data-event] .show-bar {
+  background: linear-gradient(180deg, #ffab55, #ff9a2e);
+  color: var(--c-on-amber);
+}
+.show-status {
+  display: flex;
+  gap: 1rem;
+  margin-left: auto;
+  font-size: 1.4rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.show-offline {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #ffc14d;
+}
+.show[data-event] .show-offline {
+  color: inherit;
+}
+.show-date {
+  font-size: 1.7rem;
+  white-space: nowrap;
+}
+.show-clock {
+  font-size: 3rem;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.show-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.2rem;
+  background: #ff9a2e;
+  transform-origin: 0 50%;
+  animation: show-progress var(--show-ms) linear both;
+}
+.show[data-event] .show-progress {
+  background: var(--c-on-amber);
+}
+.show-progress[data-paused] {
+  animation-play-state: paused;
+}
+@keyframes show-progress {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.show-stage {
+  position: relative;
+}
+.show-slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.7s var(--ease), visibility 0.7s;
+}
+.show-slide[data-active] {
+  opacity: 1;
+  visibility: visible;
+  animation: show-in 0.7s var(--ease);
+}
+@keyframes show-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── Karte: ohne Knöpfe rücken die Angaben nach oben ── */
+.lmap[data-show] {
+  animation: none;
+}
+.lmap[data-show] .lmap-head {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--radius);
+  background: rgba(6, 12, 17, 0.88);
+}
+.lmap[data-show] .lmap-head .spanel-title,
+.lmap[data-show] .lmap-detail-close,
+.lmap[data-show] .lmap-follow,
+.lmap[data-show] .lmap-more,
+.lmap[data-show] .lmap-radar button {
+  display: none;
+}
+/* Gleiche Aufteilung wie im Dashboard, nur größer */
+.lmap[data-show] :is(.lmap-head, .lmap-side) {
+  zoom: 1.4;
+}
+.lmap[data-show] :is(.lmap-legend, .lmap-radar) {
+  zoom: 1.2;
+}
+.lmap[data-show] .lmap-side {
+  top: 1rem;
+  /* Die Karte darunter soll beim Lesen nicht durchscheinen */
+  background: rgba(6, 12, 17, 0.96);
+  max-height: calc(100% - 5rem);
+  overflow: hidden;
+  /* Abschnitte, die nicht mehr ganz passen, rücken in eine zweite Spalte außerhalb des Felds */
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  column-gap: 1rem;
+}
+.lmap[data-show] .lmap-side > * {
+  flex: none;
+  width: 100%;
+}
+/* Links über der Legende, in der Mitte läge die Leiste auf Süddeutschland */
+.lmap[data-show] .lmap-radar {
+  left: 1rem;
+  translate: none;
+}
+/* Jede Zeile ist ein eigener Abschnitt: so viele wie passen, keine mitten im Text abgeschnitten */
+.lmap[data-show] :is(.lmap-warnings, .lmap-near),
+.lmap[data-show] :is(.lmap-warnings, .lmap-near) .lmap-list {
+  display: contents;
+}
+.lmap[data-show] .lmap-near :is(.lmap-sub, li, p) {
+  flex: none;
+  width: 100%;
+}
+.lmap[data-show] .lmap-near .lmap-sub {
+  margin-top: 0.4rem;
+}
+.lmap[data-show] .lmap-warnings :is(.lmap-sub, .lmap-warning, p) {
+  flex: none;
+  width: 100%;
+  margin: 0 0 0.4rem;
+}
+.lmap[data-show] .lmap-detail + .lmap-warnings > .lmap-sub {
+  margin-top: 0.8rem;
+}
+.lmap[data-show] .lmap-warning strong {
+  display: -webkit-inline-box;
+  max-width: calc(100% - 2rem);
+  overflow: hidden;
+  vertical-align: top;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.lmap[data-show] .lmap-detail {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.lmap[data-show] .lmap-problem {
+  margin-top: 1rem;
+}
+
+/* ── Stadtbild ── */
+.show-city.viewport {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+.show-city .viewport-base {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Hier gibt es nichts einzuklappen */
+.show-city .spanel-toggle {
+  display: none;
+}
+.show-city .spanel-head {
+  padding-right: 0.8rem;
+}
+.show-city.viewport {
+  grid-template-columns: 35rem minmax(0, 1fr);
+}
+.show-city .side {
+  zoom: 1.55;
+}
+/* Die Uhrzeit steht groß in der Leiste; nur zum Jahreswechsel kommt die Uhr dazu, dann ohne Rhein */
+.show-city .side:not(:has(.new-year)) > .side-clock,
+.show-city .side:has(.new-year) > [data-panel='rhine'] {
+  display: none;
+}
+/* Messwerte neben der Temperatur, damit der Rhein darunter ganz hineinpasst */
+.show-city .current {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+}
+.show-city .current-facts {
+  display: grid;
+  margin: 0;
+}
+.show-city .snow-line {
+  grid-column: 1 / -1;
+}
+.show-city .rhine-spark {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+.show-city .rhine-spark-plot {
+  flex: 1;
+}
+.show-city .current-facts div + div::before {
+  content: none;
+}
+.show-city .tape .spanel-head {
+  display: none;
+}
+.show-city .tape .spanel-body {
+  padding: 0.4rem;
+}
+.show-city .tape-day,
+.show-city .tape-day[data-today] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'name extra'
+    'main main';
+  gap: 0.4rem 0.5rem;
+  margin: 0;
+  padding: 0.6rem 1.1rem;
+}
+.show-city .tape-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: 1.7rem;
+}
+.show-city .tape-date {
+  font-size: 1.3rem;
+}
+.show-city .tape-main {
+  gap: 1rem;
+}
+.show-city .tape-icon {
+  font-size: 3.4rem;
+}
+.show-city .tape-max {
+  font-size: 3.4rem;
+}
+.show-city .tape-min {
+  font-size: 2.3rem;
+}
+.show-city .tape-extra {
+  font-size: 1.5rem;
+}
+
+/* ── Kennzahlen und Nachrichten ── */
+.show-data {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  height: 100%;
+  padding: 1.25rem;
+}
+.show-data > .stale,
+.show-data > .demo-tag {
+  align-self: flex-start;
+}
+.show-tiles {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 1rem;
+  min-height: 0;
+}
+.show-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 1.1rem 1.4rem;
+  border: 1px solid rgba(160, 190, 205, 0.24);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #121a1f, #0b1115);
+  container-type: inline-size;
+}
+.show-tile-title {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 2.1rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.show-tile-title .signal-badge,
+.show-tile-title .signal-badge[data-platform] svg {
+  font-size: 2.2rem;
+}
+.show-tile-account {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 1.4rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  color: var(--scene-ink-dim);
+}
+.show-tile-value {
+  display: flex;
+  align-items: center;
+  /* Höhe der größten Fallblätter, auch wenn eine lange Zahl kleiner ausfällt */
+  min-height: 12rem;
+  margin-top: 0.8rem;
+  font-size: min(8.5rem, calc(140cqi / var(--chars)));
+  font-weight: 600;
+  line-height: 1;
+}
+.show-tile-value .signal-number {
+  font-size: inherit;
+}
+.show-tile[data-alert] .flap-board {
+  --flap-ink: var(--c-amber-ink);
+}
+/* Feste Höhe, damit die Kurven nebeneinander auf einer Linie beginnen */
+.show-tile-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 0 1.2rem;
+  height: 3.4rem;
+  margin-top: 0.6rem;
+  overflow: hidden;
+  font-size: 1.8rem;
+  white-space: nowrap;
+  color: var(--scene-ink-dim);
+}
+.show-tile-delta {
+  font-size: 2.5rem;
+  font-weight: 600;
+  color: var(--c-amber-ink);
+}
+.show-tile-delta[data-dir='down'] {
+  color: var(--scene-ink-dim);
+}
+.show-chart {
+  flex: 1;
+  min-height: 0;
+  margin-top: 0.5rem;
+  overflow: hidden;
+}
+.show-chart .history-chart {
+  min-height: 0;
+}
+
+/* Je System: Name und Prozent groß, darunter der Balken über die ganze Breite */
+.show-storage .show-tile-title {
+  display: none;
+}
+.show-storage .cc-storage {
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem 2.5rem;
+}
+.show-storage .cc-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+}
+.show-storage .cc-system {
+  font-size: 1.8rem;
+}
+.show-storage .cc-pct {
+  grid-row: 1;
+  grid-column: 2;
+  font-size: 2.8rem;
+  font-weight: 600;
+  line-height: 1;
+}
+.show-storage .cc-row[data-level='ok'] .cc-pct {
+  color: var(--scene-ink);
+}
+.show-storage .cc-bar {
+  grid-column: 1 / -1;
+  height: 2.2rem;
+}
+.show-storage .cc-bar-label {
+  font-size: 1.5rem;
+}
+
+.show-news {
+  flex-direction: row;
+}
+.show-news > .show-tile {
+  flex: 1 1 0;
+}
+.show-headlines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  min-height: 0;
+}
+.show-headlines li + li {
+  padding-top: 0.7rem;
+  border-top: 1px solid rgba(244, 236, 219, 0.14);
+}
+.show-headline {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 2.7rem;
+  font-weight: 500;
+  line-height: 1.12;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.show-headline-meta,
+.show-source {
+  font-size: 1.5rem;
+  color: var(--scene-ink-dim);
+}
+
+/* ── Bedienung: nur bei Mausbewegung ── */
+.show-controls {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 1.5rem;
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.4rem;
+  border: 1px solid rgba(160, 190, 205, 0.35);
+  border-radius: 6px;
+  background: rgba(6, 12, 17, 0.95);
+  translate: -50% 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s, visibility 0.3s;
+}
+.show[data-hint] .show-controls {
+  opacity: 1;
+  visibility: visible;
+}
+.show-controls :is(button, a) {
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--scene-ink);
+  cursor: pointer;
+}
+.show-controls :is(button, a):hover {
+  background: rgba(255, 154, 46, 0.2);
+}
+.show-controls kbd {
+  margin-right: 0.3rem;
+  font-family: var(--f-mono);
+  font-size: 0.85em;
+  color: #ffab55;
+}
+
+/* Fortschritt bleibt sichtbar, nur ohne Bewegung (base.css kürzt Animationen auf das Ende) */
+@media (prefers-reduced-motion: reduce) {
+  .show-slide,
+  .show-slide[data-active] {
+    transition: none;
+    animation: none;
+  }
+  .show-progress {
+    display: none;
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { StatsMetric } from '../../shared/types';
 import { api, UnauthorizedError } from '../api';
 import { count, dayName, shortDate } from '../format';
@@ -166,21 +166,30 @@ function Summary({ data, view, today }: { data: StatsMetric; view: HistoryView; 
   );
 }
 
-const H = 240;
 const PAD = { top: 14, right: 18, bottom: 28 };
 
-function Chart({ view, today, label }: { view: HistoryView; today: string; label: string }) {
+interface ChartProps {
+  view: HistoryView;
+  today: string;
+  label: string;
+  height?: number;
+  /** Vergrößert Schrift und Linien, z. B. für die Präsentation. */
+  zoom?: number;
+}
+
+export function Chart({ view, today, label, height: H = 240, zoom = 1 }: ChartProps) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const clipId = useId();
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<number | null>(null);
 
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth / zoom));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [zoom]);
 
   const { days, before, from, to } = view;
   const values = [...days.map((d) => d.end), ...(before ? [before.value] : [])];
@@ -210,7 +219,7 @@ function Chart({ view, today, label }: { view: HistoryView; today: string; label
   const sel = active === null ? null : days[active];
 
   function onPointer(e: PointerEvent<HTMLDivElement>) {
-    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
+    const px = (e.clientX - e.currentTarget.getBoundingClientRect().left) / zoom;
     let best = 0;
     days.forEach((d, i) => {
       if (Math.abs(x(d.date) - px) < Math.abs(x(days[best].date) - px)) best = i;
@@ -242,8 +251,8 @@ function Chart({ view, today, label }: { view: HistoryView; today: string; label
       onKeyDown={onKey}
     >
       {width > 0 ? (
-        <svg width={width} height={H} aria-hidden="true">
-          <clipPath id="history-clip">
+        <svg width={width * zoom} height={H * zoom} viewBox={`0 0 ${width} ${H}`} aria-hidden="true">
+          <clipPath id={clipId}>
             <rect x={left} y={0} width={plotW + PAD.right} height={H} />
           </clipPath>
           {ticks.map((t) => (
@@ -260,7 +269,7 @@ function Chart({ view, today, label }: { view: HistoryView; today: string; label
             </text>
           ))}
           {sel ? <path className="history-cross" d={`M${x(sel.date)} ${PAD.top}V${H - PAD.bottom}`} /> : null}
-          <g clipPath="url(#history-clip)">
+          <g clipPath={`url(#${clipId})`}>
             <path className="history-line history-line--gap" d={dashed} />
             <path className="history-line" d={solid} />
           </g>
@@ -270,7 +279,7 @@ function Chart({ view, today, label }: { view: HistoryView; today: string; label
         </svg>
       ) : null}
       {sel ? (
-        <p className="history-tip" data-side={x(sel.date) > width / 2 ? 'left' : 'right'} style={{ left: x(sel.date), top: PAD.top }} role="status">
+        <p className="history-tip" data-side={x(sel.date) > width / 2 ? 'left' : 'right'} style={{ left: x(sel.date) * zoom, top: PAD.top * zoom }} role="status">
           <strong>{count(sel.end)}</strong>
           <span>
             {dayName(sel.date, today)}

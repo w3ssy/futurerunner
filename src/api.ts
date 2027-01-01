@@ -30,7 +30,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiRequestError(0, { error: 'network', message: 'Server nicht erreichbar' });
   }
-  if (res.status === 401 && path !== '/api/login') throw new UnauthorizedError();
+  if (res.status === 401 && path !== '/api/login' && path !== '/api/display-login') throw new UnauthorizedError();
   if (res.status === 204) return undefined as T;
   const body = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) throw new ApiRequestError(res.status, body as ApiError | null);
@@ -42,6 +42,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   session: () => call<SessionInfo>('/api/session'),
   login: (password: string) => call<SessionInfo>('/api/login', { method: 'POST', body: JSON.stringify({ password }) }),
+  displayLogin: (key: string) => call<SessionInfo>('/api/display-login', { method: 'POST', body: JSON.stringify({ key }) }),
   logout: () => call<void>('/api/logout', { method: 'POST' }),
   changePassword: (currentPassword: string, newPassword: string) =>
     call<void>('/api/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),

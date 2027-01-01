@@ -6,18 +6,18 @@ import { Firework, FIREWORK_MS } from './Firework';
 import { SplitFlap } from './SplitFlap';
 import type { OpenHistory } from './MetricHistory';
 
-const PLATFORM: Record<SocialPlatform, string> = {
+export const PLATFORM: Record<SocialPlatform, string> = {
   instagram: 'Instagram',
   tiktok: 'TikTok',
 };
 
-const LOGO: Record<SocialPlatform, typeof InstagramIcon> = {
+export const LOGO: Record<SocialPlatform, typeof InstagramIcon> = {
   instagram: InstagramIcon,
   tiktok: TikTokIcon,
 };
 
 /** Plattform-Zeichen auf einer kleinen Metallplakette, wie die Tasten im Gerät. */
-function Badge({ platform }: { platform: SocialPlatform }) {
+export function Badge({ platform }: { platform: SocialPlatform }) {
   const Logo = LOGO[platform];
   return (
     <span className="signal-badge" data-platform={platform}>
@@ -27,7 +27,7 @@ function Badge({ platform }: { platform: SocialPlatform }) {
 }
 
 /** Status immer mit Symbol und Text, nie nur über die Farbe. */
-const STATUS: Record<SocialConnectionStatus, { symbol: string; text: string }> = {
+export const STATUS: Record<SocialConnectionStatus, { symbol: string; text: string }> = {
   not_connected: { symbol: '○', text: 'Nicht verbunden' },
   connected: { symbol: '●', text: 'Verbunden' },
   demo: { symbol: '◆', text: 'Demo' },
@@ -140,6 +140,35 @@ function Signal({ metric, dayDelta, onHistory }: { metric: SocialMetric; dayDelt
 /** Wartet, bis die Fallblätter den neuen Wert erreicht haben, bevor das Feuerwerk startet. */
 const FIREWORK_DELAY_MS = 700;
 
+/** Fallblatt-Zahl; steigt sie, während sie zu sehen ist, startet darüber ein Feuerwerk. */
+export function GrowingNumber({ value, Icon, Logo }: { value: number; Icon: typeof FollowersIcon; Logo: typeof InstagramIcon }) {
+  const last = useRef(value);
+  const [bursts, setBursts] = useState<{ key: number; delta: number }[]>([]);
+  useEffect(() => {
+    const delta = value - last.current;
+    last.current = value;
+    if (delta <= 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const key = Date.now();
+    const start = window.setTimeout(() => setBursts((b) => [...b, { key, delta }]), FIREWORK_DELAY_MS);
+    const end = window.setTimeout(
+      () => setBursts((b) => b.filter((x) => x.key !== key)),
+      FIREWORK_DELAY_MS + FIREWORK_MS,
+    );
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(end);
+    };
+  }, [value]);
+  return (
+    <span className="signal-number">
+      <SplitFlap value={count(value)} />
+      {bursts.map((b) => (
+        <Firework key={b.key} Logo={Logo} label={`+${count(b.delta)}`} Mark={Icon} delta={b.delta} />
+      ))}
+    </span>
+  );
+}
+
 /**
  * Kennzahl: Icon statt Wort (Wort für Screenreader und als Tooltip), Zahl als Fallblatt.
  * Steigt die Zahl, während das Dashboard offen ist: Feuerwerk über der Zahl (im Finale
@@ -161,24 +190,6 @@ function Figure({
   Logo: typeof InstagramIcon;
   onOpen: () => void;
 }) {
-  const last = useRef(value);
-  const [bursts, setBursts] = useState<{ key: number; delta: number }[]>([]);
-  useEffect(() => {
-    const delta = value - last.current;
-    last.current = value;
-    if (delta <= 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const key = Date.now();
-    const start = window.setTimeout(() => setBursts((b) => [...b, { key, delta }]), FIREWORK_DELAY_MS);
-    const end = window.setTimeout(
-      () => setBursts((b) => b.filter((x) => x.key !== key)),
-      FIREWORK_DELAY_MS + FIREWORK_MS,
-    );
-    return () => {
-      window.clearTimeout(start);
-      window.clearTimeout(end);
-    };
-  }, [value]);
-
   return (
     <button
       type="button"
@@ -189,12 +200,7 @@ function Figure({
     >
       <Icon className="signal-figure-icon" />
       <span className="sr-only">{unit}: </span>
-      <span className="signal-number">
-        <SplitFlap value={count(value)} />
-        {bursts.map((b) => (
-          <Firework key={b.key} Logo={Logo} label={`+${count(b.delta)}`} Mark={Icon} delta={b.delta} />
-        ))}
-      </span>
+      <GrowingNumber value={value} Icon={Icon} Logo={Logo} />
       {gain !== 0 ? (
         <span className="signal-gain" data-dir={gain > 0 ? 'up' : 'down'} key={gain}>
           {gain > 0 ? '+' : '−'}

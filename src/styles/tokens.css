@@ -57,6 +57,8 @@
   --scene-ink: #f4ecdb;
   --scene-ink-dim: #d6cdb9;
   --scene-ink-faint: #b3ac9b;
+  --scene-amber: #ffab55; /* Orange auf der Szene */
+  --scene-ice: #cfeef8;
 
   /* Röhrengerät: Creme */
   --cream: #e6dac0;

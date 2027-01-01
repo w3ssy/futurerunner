@@ -49,6 +49,20 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - Port 3000 nur für den Proxy erreichbar machen (Bind-Adresse in `docker-compose.yml` oder Firewall).
 - Healthcheck: `GET /healthz` (öffentlich, ohne Daten).
 
+## Präsentation auf einem Wandbildschirm
+
+`/praesentation` zeigt im Wechsel Lagekarte (Umgebung, dann Deutschland), Wetter, Control Center, Social und Nachrichten. Folien ohne Daten werden übersprungen. Eine neue Warnung für Zuhause (DWD ab Stufe 2, NINA) oder ein Flugzeug-Notfall unterbricht den Ablauf und steht 60 Sekunden auf der Karte. Reihenfolge und Dauer stehen in [src/presentation/slides.ts](src/presentation/slides.ts).
+
+Angemeldet genügt der Knopf „Präsentation“ in der Kopfleiste. Ein fest hängender Bildschirm bekommt einen Link, mit dem er sich auch nach Sitzungsablauf und Serverneustart selbst wieder anmeldet:
+
+1. Schlüssel erzeugen (`npm run session-secret`), als `DISPLAY_KEY` in die `.env` eintragen und neu starten.
+2. Auf dem Bildschirm `https://<Adresse>/praesentation#key=<DISPLAY_KEY>` öffnen, am besten im Kiosk-Modus: `msedge --kiosk "<Link>" --edge-kiosk-type=fullscreen` oder `chrome --kiosk "<Link>"`.
+3. In Windows den Energiesparmodus und das Abschalten des Bildschirms deaktivieren. Der Browser hält den Bildschirm zusätzlich wach, soweit er darf (nur über HTTPS).
+
+**Wer den Link hat, sieht alle gezeigten Daten, auch den Standort von Zuhause auf der Karte.** Der Zugang kann das Passwort nicht ändern und öffnet das Dashboard nicht, die Daten-Endpunkte kann er aber lesen. Zum Widerrufen einen neuen `DISPLAY_KEY` setzen und neu starten; eine Passwortänderung sperrt den Link nicht. Falsche Schlüssel zählen auf die Login-Sperre.
+
+Tasten: Leertaste hält an, ← und → blättern, F schaltet Vollbild. Jede Nacht gegen 4 Uhr lädt die Seite einmal neu, damit neue Versionen ankommen.
+
 ## Sicherheit
 
 - Es gibt genau einen Zugang. Das Passwort liegt nur als scrypt-Hash in `DASHBOARD_PASSWORD_HASH`, das Cookie-Geheimnis in `SESSION_SECRET`. Ohne beide Werte startet der Dienst nicht.

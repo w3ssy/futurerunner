@@ -14,6 +14,7 @@ import { drawRadar, RADAR_MAX_AGE_MS, RadarImages } from '../map/radar';
 import { drawNet, loadNetSites, NET_COLOR, netPoints, netTrouble, netVisible, networkName, type NetPoint, type NetSites } from '../map/internet';
 import { civilKind, weatherKind } from '../map/warningKinds';
 import type { PanelState } from '../panels';
+import type { MapEvent } from '../presentation/slides';
 import { loadWorldMap, type WorldMap } from '../map/worldMap';
 import { centreOf, clampView, countryView, distanceKm, inBox, isOverview, latOf, moved, pan, toScreen, viewAround, visibleBox, worldView, worldX, worldY, zoomAt, type AltitudeBand, type LatLon, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
@@ -40,9 +41,21 @@ const WARNINGS_LENGTH = 3;
 /** Die Angaben neben der Karte folgen dem Ausschnitt in diesem Takt; beim Verfolgen bewegt er sich ständig. */
 const FOCUS_MS = 250;
 const FOCUS_FOLLOW_MS = 1000;
+/** Präsentation: Zeichen und Schrift der Karte aus der Ferne lesbar. */
+const SHOW_ZOOM = 1.4;
 const LAYER_KEY = 'fr-map-layers';
 const SEEN_KEY = 'fr-map-seen';
 const RADAR_BAR_KEY = 'fr-map-radar-bar';
+
+/** Präsentation: große Karte ohne Bedienung, der Ablauf gibt Ausschnitt und Auswahl vor. */
+export interface MapShow {
+  /** Karte ist zu sehen; sonst holt sie nur Daten und meldet Ereignisse. */
+  active: boolean;
+  view: 'home' | 'country';
+  /** Gerade gezeigtes Ereignis. */
+  event: MapEvent | null;
+  onEvents: (events: MapEvent[]) => void;
+}
 
 interface Props {
   /** Zuhause: Startpunkt, Markierung, Entfernungen und örtliche Warnungen. */
@@ -51,18 +64,21 @@ interface Props {
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onExpired: () => void;
+  show?: MapShow;
 }
 
 /** Live-Karte im Stadtfenster: klein als Übersicht, groß zum Verschieben, Zoomen und Auswählen. */
-export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: Props) {
-  const { data, error } = usePolling(api.airspace, expanded ? LARGE_POLL : SMALL_POLL, onExpired, true);
+export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired, show }: Props) {
+  const { data, error } = usePolling(api.airspace, expanded && (!show || show.active) ? LARGE_POLL : SMALL_POLL, onExpired, true);
 
   const { data: hazards, error: hazardError } = usePolling(api.hazards, HAZARD_POLL, onExpired);
   const [layers, setLayers] = useState<Layers>(() => {
+    // Ereignisse und Radar gehören zur Präsentation, auch wenn sie im Dashboard ausgeschaltet sind
+    const always = show ? { flights: true, warnings: true, nina: true, radar: true } : {};
     try {
-      return parseLayers(localStorage.getItem(LAYER_KEY));
+      return { ...parseLayers(localStorage.getItem(LAYER_KEY)), ...always };
     } catch {
-      return parseLayers(null);
+      return { ...parseLayers(null), ...always };
     }
   });
   function toggleLayer(id: LayerId) {
@@ -98,6 +114,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
   const [radarMinutes, setRadarMinutes] = useState(0);
   const [radarPlaying, setRadarPlaying] = useState(false);
   const [radarBarOpen, setRadarBarOpen] = useState(() => {
+    if (show) return true;
     try {
       return localStorage.getItem(RADAR_BAR_KEY) !== 'zu';
     } catch {
@@ -152,12 +169,14 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
   const tracks = useRef(new Tracks());
   const view = useRef<View | null>(null);
   const size = useRef<Size>({ w: 0, h: 0 });
+  /** Bildpunkte je Karteneinheit: In der Präsentation wachsen Zeichen und Schrift mit dem Bildschirm. */
+  const unit = useRef(1);
   const redraw = useRef(true);
   /** Ausschnitt, auf den sich die Angaben neben der Karte beziehen. */
   const [focus, setFocus] = useState<{ view: View; size: Size } | null>(null);
   const radarBounds = radar?.bounds ?? null;
-  const live = useRef({ map, world, net, selected, expanded, layers, hazards, radarImage, radarBounds, followed });
-  live.current = { map, world, net, selected, expanded, layers, hazards, radarImage, radarBounds, followed };
+  const live = useRef({ map, world, net, selected, expanded, layers, hazards, radarImage, radarBounds, followed, hidden: false });
+  live.current = { map, world, net, selected, expanded, layers, hazards, radarImage, radarBounds, followed, hidden: show?.active === false };
 
   useEffect(() => {
     let active = true;
@@ -182,7 +201,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
   }, [data]);
   useEffect(() => {
     redraw.current = true;
-  }, [data, map, world, net, selected, layers, hazards, radarImage, followed]);
+  }, [data, map, world, net, selected, layers, hazards, radarImage, followed, show?.active]);
   useEffect(() => {
     follower.current.stop();
   }, [followed]);
@@ -213,15 +232,26 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     setRadarPlaying(false);
     setRadarMinutes(0);
   }, [expanded, layers.radar]);
+  const showing = show?.active;
+  useEffect(() => {
+    if (showing === undefined) return;
+    setRadarPlaying(showing);
+    if (!showing) setRadarMinutes(0);
+  }, [showing]);
 
+  const showCountryView = show?.view === 'country';
+  const event = show?.event ?? null;
   // Ausschnitt an die Größe anpassen; beim Wechsel klein ↔ groß neu auf Zuhause ausrichten
   useEffect(() => {
     const canvas = canvasRef.current!;
     let fitted = false;
     const fit = () => {
-      size.current = { w: canvas.clientWidth, h: canvas.clientHeight };
+      // In der Umgebung ist Platz für größere Zeichen, über ganz Deutschland lägen sie aufeinander
+      unit.current = show ? (parseFloat(getComputedStyle(document.documentElement).fontSize) / 16) * (showCountryView ? 1 : SHOW_ZOOM) : 1;
+      size.current = { w: canvas.clientWidth / unit.current, h: canvas.clientHeight / unit.current };
       if (!size.current.w || !size.current.h) return;
-      if (!expanded || !fitted) view.current = viewAround(home, expanded ? LARGE_SPAN_KM : SMALL_SPAN_KM, size.current);
+      if (showCountryView) view.current = countryView(size.current);
+      else if (!expanded || !fitted) view.current = viewAround(home, expanded ? LARGE_SPAN_KM : SMALL_SPAN_KM, size.current);
       else if (view.current) view.current = clampView({ ...view.current, scale: Math.max(view.current.scale, worldView(size.current).scale) }, size.current);
       fitted = true;
       redraw.current = true;
@@ -230,7 +260,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [expanded, home]);
+  }, [expanded, home, showCountryView, event]);
 
   // Zeichnen: Grundkarte nur bei geändertem Ausschnitt, Flugzeuge laufend
   useEffect(() => {
@@ -248,6 +278,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     const tick = (t: number) => {
       raf = requestAnimationFrame(tick);
       const cur = live.current;
+      if (cur.hidden) return;
       if (view.current && (view.current !== told?.view || size.current !== told.size) && t - toldAt >= (cur.followed ? FOCUS_FOLLOW_MS : FOCUS_MS)) {
         told = { view: view.current, size: size.current };
         toldAt = t;
@@ -259,7 +290,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
       if (!v || !cur.map || !w || !h) return;
       redraw.current = false;
       last = t;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2) * unit.current;
       const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
       const now = Date.now();
       const at = cur.followed ? tracks.current.where(cur.followed, now) : null;
@@ -313,6 +344,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
       return;
     }
     wasExpanded.current = true;
+    if (show) return;
     const root = rootRef.current!;
     const others = [...(root.parentElement?.children ?? [])].filter((el) => el !== root);
     others.forEach((el) => el.setAttribute('inert', ''));
@@ -459,7 +491,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     actions[e.key]();
   };
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded || show) return;
     const listener = (e: KeyboardEvent) => onKeyDown.current(e);
     document.addEventListener('keydown', listener);
     return () => document.removeEventListener('keydown', listener);
@@ -532,6 +564,34 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     ...local.filter((w) => isNew(seen, 'dwd', weatherKey(w))).map((w) => w.id),
     ...civilLocal.filter((x) => isNew(seen, 'nina', civilKey(x.w))).map((x) => x.w.id),
   ]);
+  // Präsentation: Ereignisse melden, auch während eine andere Folie läuft
+  const events: MapEvent[] = show
+    ? [
+        ...alerts.map(({ a }) => ({ key: `flug|${a.id}`, id: a.id, title: `${aircraftName(a)}: ${EMERGENCY_LABEL[a.emergency!]}` })),
+        ...civilLocal.filter((x) => (x.km === 0 || x.w.level >= 3) && isNew(seen, 'nina', civilKey(x.w))).map(({ w }) => ({ key: `nina|${civilKey(w)}`, id: w.id, title: w.title })),
+        ...local.filter((w) => w.level >= 2 && isNew(seen, 'dwd', weatherKey(w))).map((w) => ({ key: `dwd|${weatherKey(w)}`, id: w.id, title: w.event })),
+      ]
+    : [];
+  const onEvents = useRef(show?.onEvents);
+  onEvents.current = show?.onEvents;
+  const eventList = JSON.stringify(events);
+  useEffect(() => {
+    onEvents.current?.(JSON.parse(eventList) as MapEvent[]);
+    // Mit jedem Datenstand, damit ein andauerndes Ereignis bekannt bleibt
+  }, [eventList, data, hazards]);
+  // Der DWD vergibt beim Verlängern neue Kennungen; der Schlüssel bleibt
+  const eventId = event && (events.find((e) => e.key === event.key)?.id ?? event.id);
+  useEffect(() => {
+    if (!show) return;
+    if (eventId) showAlert(eventId);
+    else setSelected(null);
+  }, [eventId]);
+  // Gezeigt ist gesehen: nach dem Ereignis und nach jeder Kartenfolie
+  useEffect(() => {
+    if (!showing) return;
+    return () => acknowledge.current();
+  }, [showing, event]);
+
   const shown = data ? (overview ? `${count(data.aircraft.length)} Flüge` : expanded ? `${count(list.length)} von ${count(data.aircraft.length)} Flügen` : `${count(list.length)} Flüge`) : flightProblem ? '–' : 'lädt …';
   /** Anzahl, Stand bzw. Störung je Ebene für die Schalter. */
   const layerInfo = (id: LayerId): { text: string; failed: boolean; at: string | null } | null => {
@@ -557,6 +617,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
       className={expanded ? 'lmap' : 'lmap spanel'}
       data-panel={panel.id}
       data-expanded={expanded}
+      data-show={show ? '' : undefined}
       data-radar={radarFrame ? (radarBarOpen ? 'open' : 'closed') : undefined}
       data-open={expanded || panel.open}
       aria-labelledby="lmap-title"
@@ -572,14 +633,16 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
               <span className="lmap-dim">{overview ? '' : ' im Bild'} · Stand {formatTime(data.fetchedAt)}</span>
             </p>
           ) : null}
-          {overview ? null : (
+          {overview || show ? null : (
             <button ref={boardRef} type="button" className="lmap-btn lmap-board-toggle" aria-expanded={board} onClick={() => setBoardOpen(!board)}>
               {board ? 'Zur Karte' : 'Alle Angaben'}
             </button>
           )}
-          <button ref={closeRef} type="button" className="lmap-btn lmap-close" onClick={() => onExpandedChange(false)}>
-            Schließen
-          </button>
+          {show ? null : (
+            <button ref={closeRef} type="button" className="lmap-btn lmap-close" onClick={() => onExpandedChange(false)}>
+              Schließen
+            </button>
+          )}
         </header>
       ) : (
         <PanelHead
@@ -651,60 +714,62 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
       ) : null}
       {expanded && !board ? (
         <>
-          <div className="lmap-left">
-            <div className="lmap-zoom" role="group" aria-label="Ausschnitt und Ebenen">
-              <button type="button" className="lmap-btn" aria-label="Vergrößern" onClick={() => zoom(1.5)}>
-                +
-              </button>
-              <button type="button" className="lmap-btn" aria-label="Verkleinern" onClick={() => zoom(1 / 1.5)}>
-                −
-              </button>
-              <button type="button" className="lmap-btn" aria-label="Auf Zuhause zentrieren" title="Auf Zuhause zentrieren" onClick={reset}>
-                ⌖
-              </button>
-              <button type="button" className="lmap-btn lmap-btn--text" aria-label="Ganz Deutschland zeigen" title="Ganz Deutschland zeigen" onClick={showCountry}>
-                DE
-              </button>
-              <button type="button" className="lmap-btn" aria-label="Ganze Welt zeigen" title="Ganze Welt zeigen" onClick={showWorld}>
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M2 8h12M8 2c-3.4 3.4-3.4 8.6 0 12M8 2c3.4 3.4 3.4 8.6 0 12" fill="none" stroke="currentColor" strokeWidth="1.2" />
-                </svg>
-              </button>
-              <details className="lmap-layers">
-                <summary className="lmap-btn" aria-label="Ebenen" title="Ebenen">
+          {show ? null : (
+            <div className="lmap-left">
+              <div className="lmap-zoom" role="group" aria-label="Ausschnitt und Ebenen">
+                <button type="button" className="lmap-btn" aria-label="Vergrößern" onClick={() => zoom(1.5)}>
+                  +
+                </button>
+                <button type="button" className="lmap-btn" aria-label="Verkleinern" onClick={() => zoom(1 / 1.5)}>
+                  −
+                </button>
+                <button type="button" className="lmap-btn" aria-label="Auf Zuhause zentrieren" title="Auf Zuhause zentrieren" onClick={reset}>
+                  ⌖
+                </button>
+                <button type="button" className="lmap-btn lmap-btn--text" aria-label="Ganz Deutschland zeigen" title="Ganz Deutschland zeigen" onClick={showCountry}>
+                  DE
+                </button>
+                <button type="button" className="lmap-btn" aria-label="Ganze Welt zeigen" title="Ganze Welt zeigen" onClick={showWorld}>
                   <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M8 2 14 5.2 8 8.4 2 5.2ZM2 8.1l6 3.2 6-3.2M2 11l6 3.2 6-3.2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                    <path d="M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M2 8h12M8 2c-3.4 3.4-3.4 8.6 0 12M8 2c3.4 3.4 3.4 8.6 0 12" fill="none" stroke="currentColor" strokeWidth="1.2" />
                   </svg>
-                </summary>
-                <div className="lmap-box lmap-layers-panel">
-                  {(['live', 'base'] as const).map((group) => (
-                    <ul key={group} className="lmap-list">
-                      {LAYERS.filter((l) => l.group === group).map((l) => {
-                        const info = layerInfo(l.id);
-                        return (
-                          <li key={l.id}>
-                            <button type="button" role="switch" aria-checked={layers[l.id]} className="lmap-layer" onClick={() => toggleLayer(l.id)}>
-                              <span className="lmap-switch" aria-hidden="true" />
-                              <span>
-                                {l.label}
-                                {l.source ? (
-                                  <span className="lmap-dim lmap-src">
-                                    {l.source}
-                                    {info?.at && layers[l.id] ? ` · Stand ${formatTime(info.at)}` : ''}
-                                  </span>
-                                ) : null}
-                              </span>
-                              {info && layers[l.id] ? <span className={info.failed ? 'spanel-warn' : 'lmap-dim'}>{info.text}</span> : null}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ))}
-                </div>
-              </details>
+                </button>
+                <details className="lmap-layers">
+                  <summary className="lmap-btn" aria-label="Ebenen" title="Ebenen">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M8 2 14 5.2 8 8.4 2 5.2ZM2 8.1l6 3.2 6-3.2M2 11l6 3.2 6-3.2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                    </svg>
+                  </summary>
+                  <div className="lmap-box lmap-layers-panel">
+                    {(['live', 'base'] as const).map((group) => (
+                      <ul key={group} className="lmap-list">
+                        {LAYERS.filter((l) => l.group === group).map((l) => {
+                          const info = layerInfo(l.id);
+                          return (
+                            <li key={l.id}>
+                              <button type="button" role="switch" aria-checked={layers[l.id]} className="lmap-layer" onClick={() => toggleLayer(l.id)}>
+                                <span className="lmap-switch" aria-hidden="true" />
+                                <span>
+                                  {l.label}
+                                  {l.source ? (
+                                    <span className="lmap-dim lmap-src">
+                                      {l.source}
+                                      {info?.at && layers[l.id] ? ` · Stand ${formatTime(info.at)}` : ''}
+                                    </span>
+                                  ) : null}
+                                </span>
+                                {info && layers[l.id] ? <span className={info.failed ? 'spanel-warn' : 'lmap-dim'}>{info.text}</span> : null}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ))}
+                  </div>
+                </details>
+              </div>
             </div>
-          </div>
+          )}
           <div className="lmap-box lmap-side">
             {alerts.length ? (
               <p className="lmap-alert" role="alert">

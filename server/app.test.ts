@@ -132,6 +132,46 @@ test('Zuhause: kommt nur mit Sitzung, unvollständige Angaben fallen auf', async
   await assert.rejects(setup({ HOME_LAT: '91', HOME_LON: '7' }), /höchstens 90/);
 });
 
+const DISPLAY_KEY = 'd'.repeat(40);
+const displayLogin = (app: Harness['app'], key = DISPLAY_KEY, headers: Record<string, string> = {}) =>
+  app.inject({ method: 'POST', url: '/api/display-login', payload: { key }, headers });
+
+test('Wandbildschirm: Schlüssel ergibt eine Sitzung, die lesen, aber kein Passwort ändern darf', async () => {
+  const { app } = await setup({ DISPLAY_KEY });
+  const res = await displayLogin(app);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().role, 'display');
+  const cookie = sessionCookie(res);
+  assert.equal((await app.inject({ url: '/api/weather', headers: { cookie } })).statusCode, 200);
+  assert.equal((await app.inject({ url: '/api/session', headers: { cookie } })).json().role, 'display');
+  const change = await app.inject({
+    method: 'POST',
+    url: '/api/password',
+    headers: { cookie },
+    payload: { currentPassword: PASSWORD, newPassword: 'ein ganz neues Passwort' },
+  });
+  assert.equal(change.statusCode, 403);
+  assert.equal((await login(app)).json().role, 'full');
+});
+
+test('Wandbildschirm: falscher Schlüssel zählt auf die Login-Sperre, fremde Herkunft wird abgelehnt', async () => {
+  const { app } = await setup({ DISPLAY_KEY });
+  assert.equal((await displayLogin(app, DISPLAY_KEY, { origin: 'https://boese.example' })).statusCode, 403);
+  for (let i = 0; i < 5; i++) {
+    const res = await displayLogin(app, 'falsch');
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.cookies.length, 0);
+  }
+  assert.equal((await displayLogin(app)).statusCode, 429);
+  assert.equal((await login(app)).statusCode, 429);
+});
+
+test('Wandbildschirm: ohne DISPLAY_KEY aus, zu kurzer Schlüssel fällt beim Start auf', async () => {
+  const { app } = await setup();
+  assert.equal((await displayLogin(app)).statusCode, 404);
+  await assert.rejects(setup({ DISPLAY_KEY: 'kurz' }), /DISPLAY_KEY/);
+});
+
 test('private Endpunkte verlangen eine Sitzung', async () => {
   const { app } = await setup();
   for (const url of ['/api/session', '/api/weather', '/api/social', '/api/airspace', '/api/aircraft-photo/3c6444/D-AIBD', '/api/hazards', '/api/internet', '/api/radar', '/api/radar/29000000-29000000']) {
@@ -183,6 +223,17 @@ test('Logout beendet die Sitzung serverseitig', async () => {
   assert.match(String(out.headers['set-cookie']), /Max-Age=0|Expires=Thu, 01 Jan 1970/);
   const after = await app.inject({ url: '/api/session', headers: { cookie } });
   assert.equal(after.statusCode, 401);
+});
+
+test('späte Anfrage mit alter Sitzung löscht das Cookie der neuen Anmeldung nicht', async () => {
+  const { app } = await setup({ DISPLAY_KEY });
+  const old = sessionCookie(await displayLogin(app));
+  const again = await app.inject({ method: 'POST', url: '/api/login', payload: { password: PASSWORD }, headers: { cookie: old } });
+  assert.equal(again.statusCode, 200);
+  const late = await app.inject({ url: '/api/weather', headers: { cookie: old } });
+  assert.equal(late.statusCode, 401);
+  assert.equal(late.headers['set-cookie'], undefined);
+  assert.equal((await app.inject({ url: '/api/weather', headers: { cookie: sessionCookie(again) } })).statusCode, 200);
 });
 
 test('Sitzung läuft nach SESSION_TTL_HOURS ab', async () => {

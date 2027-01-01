@@ -3,7 +3,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import type { AppConfig } from './config.js';
-import { LoginLimiter, SessionStore, type Session } from './auth.js';
+import { LoginLimiter, sameSecret, SessionStore, type Session } from './auth.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { PasswordStore } from './password-store.js';
 import { join } from 'node:path';
@@ -22,7 +22,7 @@ import { AircraftPhotoService, AircraftPhotoUnavailableError } from './aircraftP
 import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
 import { createSocialService, type SocialService } from './social.js';
 import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
-import type { ApiError, SessionInfo, StatsPayload } from '../shared/types.js';
+import type { ApiError, SessionInfo, SessionRole, StatsPayload } from '../shared/types.js';
 
 export const SESSION_COOKIE = 'fr_session';
 /** Gleiche Untergrenze wie scripts/hash-password.mjs. */
@@ -222,6 +222,34 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     }
   }
 
+  const sessionInfo = (session: Session): SessionInfo => ({
+    authenticated: true,
+    role: session.role,
+    expiresAt: new Date(session.expiresAt).toISOString(),
+    home: config.home,
+  });
+
+  /** Meldet an und ersetzt eine bestehende Sitzung (gegen Session-Fixation). */
+  function startSession(req: FastifyRequest, reply: FastifyReply, role: SessionRole): SessionInfo {
+    if (req.session) sessions.destroy(req.session.id);
+    const session = sessions.create(role);
+    reply.setCookie(SESSION_COOKIE, session.id, {
+      ...cookieOptions,
+      maxAge: Math.floor(config.sessionTtlMs / 1000),
+    });
+    return sessionInfo(session);
+  }
+
+  function tooManyAttempts(reply: FastifyReply, retryAfterMs: number) {
+    const retryAfterSeconds = Math.ceil(retryAfterMs / 1000);
+    reply.header('Retry-After', String(retryAfterSeconds));
+    return apiError(reply, 429, {
+      error: 'too_many_attempts',
+      message: 'Zu viele Fehlversuche. Zugang vorübergehend gesperrt.',
+      retryAfterSeconds,
+    });
+  }
+
   // ── Öffentlich ─────────────────────────────────────────────────────────
 
   app.get('/healthz', async () => ({ status: 'ok' }));
@@ -243,15 +271,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
 
       const ip = req.ip;
       const decision = limiter.check(ip);
-      if (!decision.allowed) {
-        const retryAfterSeconds = Math.ceil(decision.retryAfterMs / 1000);
-        reply.header('Retry-After', String(retryAfterSeconds));
-        return apiError(reply, 429, {
-          error: 'too_many_attempts',
-          message: 'Zu viele Fehlversuche. Zugang vorübergehend gesperrt.',
-          retryAfterSeconds,
-        });
-      }
+      if (!decision.allowed) return tooManyAttempts(reply, decision.retryAfterMs);
 
       const ok = await verifyPassword(req.body.password, passwords.current());
       if (!ok) {
@@ -262,14 +282,37 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       }
 
       limiter.success(ip);
-      if (req.session) sessions.destroy(req.session.id); // Session-Fixation vermeiden
-      const session = sessions.create();
-      reply.setCookie(SESSION_COOKIE, session.id, {
-        ...cookieOptions,
-        maxAge: Math.floor(config.sessionTtlMs / 1000),
-      });
-      const body: SessionInfo = { authenticated: true, expiresAt: new Date(session.expiresAt).toISOString(), home: config.home };
-      return body;
+      return startSession(req, reply, 'full');
+    },
+  );
+
+  // Wandbildschirm: Schlüssel aus dem Link gegen eine Sitzung, die nur lesen darf
+  app.post<{ Body: { key: string } }>(
+    '/api/display-login',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['key'],
+          additionalProperties: false,
+          properties: { key: { type: 'string', minLength: 1, maxLength: 256 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!sameOrigin(req)) return apiError(reply, 403, { error: 'forbidden', message: 'Ungültige Herkunft' });
+      if (!config.displayKey) return apiError(reply, 404, { error: 'display_disabled', message: 'Zugang per Link ist nicht eingerichtet' });
+      const ip = req.ip;
+      const decision = limiter.check(ip);
+      if (!decision.allowed) return tooManyAttempts(reply, decision.retryAfterMs);
+      if (!sameSecret(req.body.key, config.displayKey)) {
+        limiter.fail(ip);
+        req.log.warn({ ip }, 'Präsentation: ungültiger Schlüssel');
+        await sleep(config.login.failureDelayMs + Math.floor(Math.random() * 200));
+        return apiError(reply, 401, { error: 'invalid_credentials', message: 'Der Link ist nicht mehr gültig.' });
+      }
+      limiter.success(ip);
+      return startSession(req, reply, 'display');
     },
   );
 
@@ -285,16 +328,12 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
   await app.register(async (priv) => {
     priv.addHook('onRequest', async (req, reply) => {
       if (!req.session) {
-        if (req.cookies[SESSION_COOKIE]) reply.clearCookie(SESSION_COOKIE, cookieOptions);
+        // Cookie nicht löschen: Eine späte Antwort auf eine alte Anfrage nähme sonst die eben neu angelegte Sitzung mit
         return apiError(reply, 401, { error: 'unauthorized', message: 'Anmeldung erforderlich' });
       }
     });
 
-    priv.get('/api/session', async (req): Promise<SessionInfo> => ({
-      authenticated: true,
-      expiresAt: new Date(req.session!.expiresAt).toISOString(),
-      home: config.home,
-    }));
+    priv.get('/api/session', async (req): Promise<SessionInfo> => sessionInfo(req.session!));
 
     // Passwort ändern: aktuelles Passwort ist Pflicht (Schutz bei offen gelassener Sitzung),
     // Fehlversuche zählen auf dieselbe Sperre wie beim Login.
@@ -315,6 +354,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       },
       async (req, reply) => {
         if (!sameOrigin(req)) return apiError(reply, 403, { error: 'forbidden', message: 'Ungültige Herkunft' });
+        if (req.session!.role !== 'full') return apiError(reply, 403, { error: 'forbidden', message: 'Dafür ist die Anmeldung mit Passwort nötig' });
 
         const ip = req.ip;
         const decision = limiter.check(ip);

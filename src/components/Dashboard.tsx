@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { usePolling, useNow } from '../hooks';
+import { CONTROL_INTERVAL, FLIGHTS_INTERVAL, NEWS_INTERVAL, RHINE_INTERVAL, RHINE_MEAN_Q, SOCIAL_INTERVAL, TICKER_INTERVAL, TV_INTERVAL, WEATHER_INTERVAL } from '../intervals';
 import type { SessionInfo } from '../../shared/types';
 import { usePanels } from '../panels';
 import { useArrange } from '../useArrange';
@@ -15,7 +16,7 @@ import { ControlCenter } from './ControlCenter';
 import { LiveMap } from './LiveMap';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
-import { KeyIcon, LockIcon, PowerIcon } from './Icons';
+import { KeyIcon, LockIcon, PowerIcon, ScreenIcon } from './Icons';
 import { PasswordDialog } from './PasswordDialog';
 import { MetricHistory, type MetricRef } from './MetricHistory';
 import markImg from '../assets/design/futurerunner-mark.svg';
@@ -26,21 +27,6 @@ interface Props {
   onExpired: () => void;
   onLoggedOut: () => void;
 }
-
-// Abrufintervalle im Browser. Der Server cached zusätzlich (Wetter 10, News 10, Ticker 5, Rhein 15, Social 15, Control Center 5 Minuten).
-// Das TV-Programm wird minütlich gelesen, kommt aber aus dem gemeinsamen Server-Cache.
-const WEATHER_INTERVAL = 5 * 60_000;
-const TV_INTERVAL = 60_000;
-const NEWS_INTERVAL = 10 * 60_000;
-const TICKER_INTERVAL = 5 * 60_000;
-const RHINE_INTERVAL = 15 * 60_000;
-/** Mittlerer Abfluss des Rheins in Köln (m³/s) – entspricht normalem Strömungstempo im Bild. */
-const RHINE_MEAN_Q = 2100;
-const SOCIAL_INTERVAL = 15 * 60_000;
-/** Control Center (n8n → Notion); der Server cached zusätzlich 5 Minuten. */
-const CONTROL_INTERVAL = 5 * 60_000;
-/** Flugzeuge für die 3D-Szene; der Server holt nur im eigenen Takt (ohne Konto alle 4 min). */
-const FLIGHTS_INTERVAL = 60_000;
 
 export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
   const now = useNow(1000);
@@ -144,6 +130,11 @@ export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
               <span className="switch-text">{editing ? 'An' : 'Aus'}</span>
             </span>
           </button>
+          <span className="bar-sep" aria-hidden="true" />
+          <a className="bar-btn" href="/praesentation" title="Folien im Wechsel, für einen Bildschirm an der Wand">
+            <ScreenIcon />
+            <span>Präsentation</span>
+          </a>
           <span className="bar-sep" aria-hidden="true" />
           <button type="button" className="bar-btn" onClick={() => setPasswordOpen(true)} aria-haspopup="dialog">
             <KeyIcon />

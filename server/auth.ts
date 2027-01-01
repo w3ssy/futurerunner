@@ -1,9 +1,17 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { SessionRole } from '../shared/types.js';
 
 export interface Session {
   id: string;
   createdAt: number;
   expiresAt: number;
+  role: SessionRole;
+}
+
+/** Vergleich ohne Rückschluss über die Laufzeit; gehasht, damit auch die Länge nichts verrät. */
+export function sameSecret(a: string, b: string): boolean {
+  const digest = (s: string) => createHash('sha256').update(s).digest();
+  return timingSafeEqual(digest(a), digest(b));
 }
 
 /**
@@ -18,10 +26,10 @@ export class SessionStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  create(): Session {
+  create(role: SessionRole = 'full'): Session {
     const id = randomBytes(32).toString('base64url');
     const createdAt = this.now();
-    const session = { id, createdAt, expiresAt: createdAt + this.ttlMs };
+    const session = { id, createdAt, expiresAt: createdAt + this.ttlMs, role };
     this.sessions.set(id, session);
     return session;
   }

@@ -167,6 +167,15 @@ export function LockIcon({ open, ...props }: IconProps & { open: boolean }) {
   );
 }
 
+export function ScreenIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5" />
+      <path d="M12 16v3.5M8 19.5h8" />
+    </Svg>
+  );
+}
+
 export function ClockIcon(props: IconProps) {
   return (
     <Svg {...props}>

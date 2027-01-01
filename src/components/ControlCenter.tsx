@@ -23,7 +23,7 @@ const gbFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const pctFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 
 /** „Zammad FWP“ → „FWP“: Die Quelle steht ohnehin unter „Tickets“. */
-const shortSource = (s: string) => s.replace(/^zammad\s+/i, '');
+export const shortSource = (s: string) => s.replace(/^zammad\s+/i, '');
 
 function level(pct: number | null): 'ok' | 'warn' | 'crit' | 'unknown' {
   if (pct === null) return 'unknown';
@@ -138,7 +138,7 @@ function KpiValue({ value, delta, label, onOpen }: { value: number; delta: numbe
   );
 }
 
-function StorageRow({ s }: { s: ControlCenterStorage }) {
+export function StorageRow({ s }: { s: ControlCenterStorage }) {
   const lv = level(s.usagePercent);
   const pct = s.usagePercent;
   const detail = `${gbFmt.format(s.usedGb)} von ${gbFmt.format(s.totalGb)} GB belegt, ${gbFmt.format(s.freeGb)} GB frei${
