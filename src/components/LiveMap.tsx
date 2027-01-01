@@ -132,14 +132,13 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   const [world, setWorld] = useState<WorldMap | null>(null);
   const [worldError, setWorldError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  /** Flugzeug, dem die Karte folgt; endet, sobald man sie selbst verschiebt. */
+  /** Flugzeug, dem die Karte folgt: erst auf „Flugzeug folgen“, bis man sie selbst verschiebt oder etwas anderes auswählt. */
   const [followId, setFollowId] = useState<string | null>(null);
   const followed = expanded && layers.flights && followId !== null && followId === selected ? followId : null;
   const follower = useRef(new Follower());
-  const pickFlight = (id: string | null) => {
-    setSelected(id);
-    setFollowId(id);
-  };
+  useEffect(() => {
+    setFollowId((id) => (id === selected ? id : null));
+  }, [selected]);
   const rootRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -333,6 +332,13 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     setFollowId(null);
     change(() => viewAround(HOME, LARGE_SPAN_KM, size.current));
   };
+  /** Notfälle können außerhalb des Ausschnitts liegen: einmal hinspringen, ohne zu folgen. */
+  const showAlert = (id: string) => {
+    setSelected(id);
+    setFollowId(null);
+    const at = tracks.current.where(id, Date.now());
+    if (at) change((v) => clampView({ ...v, x: worldX(at.lon), y: worldY(at.lat) + ((0.5 - followHeight()) * size.current.h) / v.scale }, size.current));
+  };
   const showWorld = () => {
     setFollowId(null);
     change(() => worldView(size.current));
@@ -395,10 +401,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     const [px, py] = [e.clientX - r.left, e.clientY - r.top];
     const reach = e.pointerType === 'touch' ? 28 : 18;
     const flight = layers.flights ? tracks.current.hit(px, py, view.current, size.current, Date.now(), reach) : null;
-    if (flight) {
-      setSelected(flight);
-      return setFollowId(flight);
-    }
+    if (flight) return setSelected(flight);
     setSelected(
       hitPoint([...points, ...netVisible(net, view.current)], px, py, view.current, size.current, reach) ?? hitCivil(civil, px, py, view.current, size.current, reach),
     );
@@ -641,13 +644,13 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
             {alerts.length ? (
               <p className="lmap-alert" role="alert">
                 {alerts.map(({ a }) => (
-                  <button key={a.id} type="button" className="lmap-alert-btn" onClick={() => pickFlight(a.id)}>
+                  <button key={a.id} type="button" className="lmap-alert-btn" onClick={() => showAlert(a.id)}>
                     {aircraftName(a)}: {EMERGENCY_LABEL[a.emergency!]}
                   </button>
                 ))}
               </p>
             ) : null}
-            {chosen ? <Details a={chosen.a} lost={lostId !== null} km={distanceKm(HOME, chosen)} followed={followed !== null} onFollow={() => pickFlight(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
+            {chosen ? <Details a={chosen.a} lost={lostId !== null} km={distanceKm(HOME, chosen)} followed={followed !== null} onFollow={() => setFollowId(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
             {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
             {netPoint ? <NetDetails point={netPoint} onClose={() => setSelected(null)} /> : null}
             {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
@@ -678,7 +681,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                 <ol className="lmap-list">
                   {list.slice(0, LIST_LENGTH).map(({ a, km }) => (
                     <li key={a.id}>
-                      <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => pickFlight(a.id === selected ? null : a.id)}>
+                      <button type="button" className="lmap-row" aria-pressed={a.id === selected} onClick={() => setSelected(a.id === selected ? null : a.id)}>
                         <span className="lmap-row-name">
                           <KindIcon kind={a.kind} helicopter={a.helicopter} title /> {aircraftName(a)}
                         </span>
