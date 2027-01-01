@@ -70,6 +70,8 @@ export class Tracks {
   draw(ctx: CanvasRenderingContext2D, v: View, size: Size, now: number, selected: string | null, compact: boolean) {
     const labels = new LabelSpace();
     const labelAll = !compact && pxPerKm(v) > 4;
+    // Ganz Deutschland im Bild sind mehrere Hundert: kleinere Zeichen
+    const zoom = compact ? 0.55 : pxPerKm(v) < 1.5 ? 0.6 : 1;
     // Ausgewählte und auffällige zuletzt zeichnen, dafür zuerst beschriften
     const weight = (t: Track) => (t.a.id === selected ? 3 : t.a.emergency ? 2 : t.a.kind !== 'civil' ? 1 : 0);
     const items = [...this.map.values()].map((t) => ({ t, pos: toScreen(this.position(t, now), v, size) }));
@@ -106,7 +108,7 @@ export class Tracks {
         ctx.stroke();
       }
       ctx.rotate((a.trackDeg * Math.PI) / 180);
-      ctx.scale(compact ? 0.55 : 1, compact ? 0.55 : 1);
+      ctx.scale(zoom, zoom);
       const shape = path2d(a.helicopter ? HELICOPTER : PLANE);
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = 'rgba(3, 8, 11, 0.9)';

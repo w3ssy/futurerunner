@@ -17,7 +17,7 @@ const payload = (items: InternetProbe[], changePercent = 0, age = 0) => ({
 
 test('Störung: erst mehrere frische Ausfälle im selben Netz zählen', () => {
   const t = netTrouble(payload([...probes(8422, true, 6), ...probes(8422, false, 4), ...probes(7, false, 1)]), NOW);
-  assert.deepEqual(t.messages, ['Internet NetCologne gestört: 4 von 10 Messpunkten ausgefallen']);
+  assert.deepEqual(t.messages, ['Internet NetCologne um Köln gestört: 4 von 10 Messpunkten ausgefallen']);
   assert.equal(t.probes.length, 4, 'nur Messpunkte des betroffenen Netzes');
   const quiet = { messages: [], probes: [] };
   assert.deepEqual(netTrouble(null, NOW), quiet);

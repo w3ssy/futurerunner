@@ -1,13 +1,17 @@
-// Baut die Kartengrundlage der Live-Karte aus OpenStreetMap (Overpass API):
-//   node scripts/build-map.mjs   →   src/assets/map/koeln-map.json
+// Baut die Kartengrundlage der Live-Karte für Deutschland aus OpenStreetMap (Overpass API),
+// Küsten und Seen aus Natural Earth (1:10 Mio., gemeinfrei):
+//   node scripts/build-map.mjs   →   src/assets/map/base-map.json
+// Rund um Köln ist sie am feinsten.
 // Die Karte liegt danach fest im Projekt; im Betrieb werden keine Kartenserver abgefragt.
 // Daten: © OpenStreetMap-Mitwirkende, ODbL 1.0 (Hinweis steht in der Karte).
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const OUT = fileURLToPath(new URL('../src/assets/map/koeln-map.json', import.meta.url));
+const OUT = fileURLToPath(new URL('../src/assets/map/base-map.json', import.meta.url));
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
-const BBOX = '49.5,4.6,52.4,9.4';
+const REGION = [47.2, 4.6, 55.1, 15.1]; // wie REGION in src/map/geo.ts
+const BBOX = REGION.join();
+const NATURAL_EARTH = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson';
 const HOME = [50.9375, 6.9736];
 const SCALE = 1e4; // 0,0001° ≈ 11 m
 
@@ -16,8 +20,8 @@ async function overpass(name, body) {
     const res = await fetch(OVERPASS, {
       method: 'POST',
       headers: { 'user-agent': 'map-build-script' },
-      body: new URLSearchParams({ data: `[out:json][timeout:120];${body}` }),
-      signal: AbortSignal.timeout(150_000),
+      body: new URLSearchParams({ data: `[out:json][timeout:300][maxsize:1073741824];${body}` }),
+      signal: AbortSignal.timeout(330_000),
     });
     if (res.ok) {
       const { elements } = await res.json();
@@ -26,7 +30,7 @@ async function overpass(name, body) {
       return elements;
     }
     if (attempt === 3) throw new Error(`${name}: HTTP ${res.status}`);
-    await new Promise((r) => setTimeout(r, 15_000));
+    await new Promise((r) => setTimeout(r, 30_000));
   }
 }
 
@@ -67,6 +71,9 @@ function stitch(lines) {
   return out;
 }
 
+/** Erlaubte Abweichung in Metern, nach Abstand von Köln. */
+const tolerance = (m) => (m < 25_000 ? 18 : m < 150_000 ? 90 : 200);
+
 /** Douglas-Peucker; rund um Köln feiner als am Rand. */
 function simplify(line) {
   const pts = line.map(xy);
@@ -85,7 +92,7 @@ function simplify(line) {
       const [px, py] = pts[i];
       const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
       const d = Math.hypot(px - ax - t * dx, py - ay - t * dy);
-      const tol = Math.hypot(px, py) < 25_000 ? 18 : 90;
+      const tol = tolerance(Math.hypot(px, py));
       if (d / tol > worst) [worst, at] = [d / tol, i];
     }
     if (worst > 1) {
@@ -158,8 +165,10 @@ const r4 = (n) => Math.round(n * SCALE) / SCALE;
 const roads = await overpass('Autobahnen', `way[highway=motorway](${BBOX});out geom qt;`);
 const rivers = await overpass(
   'Flüsse',
-  `way[waterway=river][name~"^(Rhein|Rijn|Waal|Nederrijn|Lek|Mosel|Moselle|Maas|Meuse|La Meuse|Ruhr|Sieg|Lippe|Erft|Wupper|Rur|Roer|Ahr|Lahn|Main)$"](${BBOX});out geom qt;`,
+  `way[waterway=river][name~"^(Rhein|Rijn|Waal|Nederrijn|Lek|Mosel|Moselle|Maas|Meuse|La Meuse|Ruhr|Sieg|Lippe|Erft|Wupper|Rur|Roer|Ahr|Lahn|Main|IJssel|Elbe|Weser|Donau|Oder|Neckar|Ems|Aller|Leine|Fulda|Werra|Saale|Havel|Spree|Mulde|Lausitzer Neiße|Isar|Inn|Lech|Iller|Regen|Naab)$"](${BBOX});out geom qt;`,
 );
+/** Umriss Deutschlands (samt Küstenmeer): dort gelten Warnungen und Messwerte. */
+const country = await overpass('Deutschland', 'rel[boundary=administrative][admin_level="2"]["ISO3166-1"="DE"];out geom;');
 const borders = await overpass('Grenzen', `way[boundary=administrative][admin_level~"^[24]$"](${BBOX});out geom qt;`);
 const city = await overpass('Köln', 'rel[boundary=administrative]["de:amtlicher_gemeindeschluessel"="05315000"];out geom;');
 const runways = await overpass('Startbahnen', `way[aeroway=runway][surface~"asphalt|concrete"](${BBOX});out geom qt;`);
@@ -167,9 +176,40 @@ const airports = await overpass('Flughäfen', `nwr[aeroway=aerodrome][iata](${BB
 const places = await overpass('Orte', `node[place~"^(city|town)$"][population](${BBOX});out;`);
 const suburbs = await overpass('Stadtteile', 'node[place=suburb](50.83,6.77,51.09,7.16);out;');
 
+/** Ring auf ein Rechteck zuschneiden (Sutherland-Hodgman), Punkte [lat, lon]. */
+function clip(ring, [s, w, n, e]) {
+  const sides = [[0, s, 1], [0, n, -1], [1, w, 1], [1, e, -1]];
+  return sides.reduce((points, [axis, limit, sign]) => {
+    const inside = (p) => (p[axis] - limit) * sign >= 0;
+    return points.flatMap((p, i) => {
+      const q = points.at(i - 1);
+      const t = (limit - q[axis]) / (p[axis] - q[axis]);
+      const cut = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t];
+      return inside(p) ? (inside(q) ? [p] : [cut, p]) : inside(q) ? [cut] : [];
+    });
+  }, ring);
+}
+/** Flächen aus Natural Earth, etwas über das Gebiet hinaus, damit die Schnittkanten außerhalb liegen. */
+async function naturalEarth(name) {
+  const res = await fetch(`${NATURAL_EARTH}/${name}.geojson`, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+  const { features } = await res.json();
+  const [s, w, n, e] = REGION;
+  const rings = features
+    .flatMap(({ geometry: g }) => (g.type === 'Polygon' ? g.coordinates : g.coordinates.flat()))
+    .map((ring) => clip(ring.map(([lon, lat]) => [lat, lon]), [s - 0.5, w - 0.5, n + 0.5, e + 0.5]))
+    .filter((ring) => ring.length >= 4);
+  if (!rings.length) throw new Error(`${name}: keine Daten`);
+  return rings.map(encode);
+}
+
 const refs = (e) => /^A ?(\d+)$/.exec((e.tags.ref ?? '').split(';')[0].trim())?.[1];
 const byRef = Map.groupBy(roads, (e) => refs(e) ?? '');
 const roadLines = dropParallel([...byRef.values()].flatMap((els) => lines(els, 300)), 120);
+const outline = country[0].members.filter((m) => m.type === 'way' && m.role !== 'inner');
+const germanWays = new Set(outline.map((m) => m.ref));
+/** Flughäfen, die auch in der Gesamtansicht einen Platz bekommen. */
+const MAIN_AIRPORTS = new Set(['CGN', 'DUS', 'FRA', 'MUC', 'BER', 'HAM', 'STR', 'HAJ', 'NUE', 'LEJ', 'BRE', 'AMS', 'BRU', 'LUX', 'ZRH']);
 const mainRivers = new Set(['Rhein', 'Rijn', 'Waal']);
 const seen = new Set();
 const unique = (key) => !seen.has(key) && seen.add(key);
@@ -180,12 +220,16 @@ const map = {
   rhine: lines(rivers.filter((e) => mainRivers.has(e.tags.name)), 1500).map(encode),
   rivers: [...Map.groupBy(rivers.filter((e) => !mainRivers.has(e.tags.name)), (e) => e.tags.name).values()].flatMap((els) => lines(els, 1500)).map(encode),
   roads: roadLines.map(encode),
-  countries: lines(borders.filter((e) => e.tags.admin_level === '2'), 500).map(encode),
-  states: lines(borders.filter((e) => e.tags.admin_level === '4'), 500).map(encode),
+  land: await naturalEarth('ne_10m_land'),
+  lakes: await naturalEarth('ne_10m_lakes'),
+  germany: stitch(outline.map((m) => points(m.geometry))).filter((l) => length(l) > 2000).map(encode),
+  // Die deutsche Grenze steckt schon in `germany`
+  countries: lines(borders.filter((e) => e.tags.admin_level === '2' && !germanWays.has(e.id)), 500).map(encode),
+  states: lines(borders.filter((e) => e.tags.admin_level === '4' && !germanWays.has(e.id)), 500).map(encode),
   city: stitch(city[0].members.filter((m) => m.type === 'way' && m.role !== 'inner').map((m) => points(m.geometry))).map(encode),
   runways: runways.filter((e) => length(points(e.geometry)) > 1400).map((e) => encode(points(e.geometry))),
   airports: airports
-    .map((e) => ({ code: e.tags.iata, lat: r4(e.lat ?? e.center.lat), lon: r4(e.lon ?? e.center.lon) }))
+    .map((e) => ({ code: e.tags.iata, lat: r4(e.lat ?? e.center.lat), lon: r4(e.lon ?? e.center.lon), ...(MAIN_AIRPORTS.has(e.tags.iata) ? { main: true } : {}) }))
     .filter((a) => /^[A-Z]{3}$/.test(a.code) && unique(a.code)),
   // rank 0 = immer, 1 = Region, 2 = nah, 3 = Stadtteil
   places: [

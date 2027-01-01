@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { altitudeBand, distanceKm, latOf, clampView, isOverview, MIN_SPAN_KM, minScale, moved, pan, pxPerKm, toScreen, viewAround, worldView, worldY, zoomAt } from './geo.js';
+import { altitudeBand, distanceKm, latOf, centreOf, clampView, countryView, inBox, isOverview, MIN_SPAN_KM, minScale, moved, pan, pxPerKm, toScreen, viewAround, visibleBox, worldView, worldY, zoomAt } from './geo.js';
 
 const KOELN = { lat: 50.9375, lon: 6.9736 };
 const DUS = { lat: 51.2895, lon: 6.7668 };
@@ -48,6 +48,20 @@ test('Karte: Die ganze Welt passt ins Bild und steht mittig', () => {
     assert.ok(isOverview(v));
   }
   assert.ok(!isOverview(viewAround(KOELN, 110, size)));
+});
+
+test('Karte: Ausschnitt und Mitte in Grad, ganz Deutschland passt ins Bild', () => {
+  const v = viewAround(KOELN, 100, size);
+  const [s, w, n, e] = visibleBox(v, size);
+  near(distanceKm({ lat: s, lon: 6.9736 }, { lat: n, lon: 6.9736 }), 100, 0.5);
+  near(centreOf(v).lat, KOELN.lat, 1e-9);
+  near((w + e) / 2, KOELN.lon, 1e-9);
+  assert.ok(inBox(DUS, [s, w, n, e]) && !inBox({ lat: 52.52, lon: 13.4 }, [s, w, n, e]));
+  for (const sz of [size, { w: 390, h: 700 }]) {
+    const de = countryView(sz);
+    assert.ok(!isOverview(de), 'zeigt Live-Daten');
+    for (const p of [{ lat: 55.05, lon: 8.4 }, { lat: 47.3, lon: 10.2 }, { lat: 51, lon: 5.9 }, { lat: 51.3, lon: 15 }]) assert.ok(inBox(p, visibleBox(de, sz)));
+  }
 });
 
 test('Karte: Flugzeuge werden höchstens 60 s fortgeschrieben', () => {

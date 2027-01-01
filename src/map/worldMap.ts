@@ -1,5 +1,5 @@
 import mapUrl from '../assets/map/world-map.json?url';
-import { decode, FONT, trace, type LabelSpace, type Line } from './baseMap';
+import { decode, FONT, trace, type BaseMap, type LabelSpace, type Line } from './baseMap';
 import { REGION, toScreen, worldX, worldY, zoomLevel, type LatLon, type Size, type View } from './geo';
 
 /** Grobe Weltkarte aus scripts/build-world.mjs (Natural Earth). */
@@ -17,6 +17,7 @@ export type WorldMap = Record<'land' | 'lakes' | 'borders', Line[]> & Pick<RawWo
 
 const SEA = '#0b2029';
 const LAND = '#071015';
+export const COAST = 'rgba(95, 160, 185, 0.6)';
 /** Ab hier füllt ein Land das Bild, sein Name stört dann nur. */
 const COUNTRY_MAX_ZOOM = 7;
 
@@ -70,7 +71,7 @@ export function drawWorldLines(ctx: CanvasRenderingContext2D, world: WorldMap, v
   }
   // Durchgezogen: Gestrichelt wären die langen Linien beim Hineinzoomen sehr langsam
   trace(ctx, world.land, v, size);
-  ctx.strokeStyle = 'rgba(95, 160, 185, 0.6)';
+  ctx.strokeStyle = COAST;
   ctx.lineWidth = 1;
   ctx.stroke();
   trace(ctx, world.borders, v, size);
@@ -79,22 +80,33 @@ export function drawWorldLines(ctx: CanvasRenderingContext2D, world: WorldMap, v
   ctx.restore();
 }
 
-/** Rand des Gebiets, für das es Live-Daten gibt: Außerhalb heißt „leer“ nicht „nichts los“. */
-export function drawRegion(ctx: CanvasRenderingContext2D, v: View, size: Size, labels: LabelSpace, overview: boolean) {
-  const [x, y, w, h] = regionRect(v, size);
-  ctx.setLineDash([6, 4]);
-  ctx.strokeStyle = 'rgba(255, 154, 46, 0.75)';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(x, y, w, h);
-  ctx.setLineDash([]);
-  const text = overview ? 'Köln · Live-Daten' : 'Live-Daten nur in diesem Gebiet';
-  ctx.font = `600 13px ${FONT}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const width = ctx.measureText(text).width;
-  if (!labels.claim(x, y - 18, width + 4, 16)) return;
-  ctx.fillStyle = '#ffb45e';
-  ctx.fillText(text, x, y - 9);
+/** Zeichnen auf das Gebiet der genauen Karte begrenzen; dort endet sie mit Schnittkanten. */
+export function clipRegion(ctx: CanvasRenderingContext2D, v: View, size: Size) {
+  ctx.beginPath();
+  ctx.rect(...regionRect(v, size));
+  ctx.clip();
+}
+
+/** Genauere Küsten und Seen im Datengebiet; Deutschland etwas heller, weil es nur dort alle Live-Daten gibt. */
+export function drawGround(ctx: CanvasRenderingContext2D, map: Pick<BaseMap, 'land' | 'lakes' | 'germany'>, v: View, size: Size) {
+  ctx.save();
+  clipRegion(ctx, v, size);
+  ctx.fillStyle = SEA;
+  ctx.fillRect(0, 0, size.w, size.h);
+  for (const [lines, color] of [[map.land, LAND], [map.germany, 'rgba(242, 234, 216, 0.05)'], [map.lakes, SEA]] as const) {
+    trace(ctx, lines, v, size);
+    ctx.fillStyle = color;
+    ctx.fill('evenodd');
+  }
+  ctx.restore();
+}
+
+/** Deutsche Grenze: Außerhalb heißt „leer“ nicht „nichts los“. */
+export function drawOutline(ctx: CanvasRenderingContext2D, germany: Line[], v: View, size: Size) {
+  trace(ctx, germany, v, size);
+  ctx.strokeStyle = 'rgba(255, 154, 46, 0.6)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
 }
 
 /** Länder und Städte; im Datengebiet nur in der Übersicht, sonst stehen dort die Orte der genauen Karte. */

@@ -1,5 +1,5 @@
 import type { CivilWarning, HazardsPayload, WeatherWarning } from '../../shared/types';
-import { distanceKm, type LatLon } from './geo';
+import { distanceKm, inBox, type Box, type LatLon } from './geo';
 
 export const LAYERS = [
   { id: 'flights', label: 'Flugzeuge', source: 'adsb.fi', group: 'live', on: true },
@@ -8,7 +8,7 @@ export const LAYERS = [
   { id: 'nina', label: 'NINA-Warnungen', source: 'BBK', group: 'live', on: true },
   { id: 'quakes', label: 'Erdbeben, 30 Tage', source: 'EMSC', group: 'live', on: true },
   { id: 'radiation', label: 'Strahlung', source: 'BfS', group: 'live', on: false },
-  { id: 'internet', label: 'Internet-Störungen', source: 'RIPE Atlas, IODA', group: 'live', on: true },
+  { id: 'internet', label: 'Internet-Störungen', source: 'Köln und NRW · RIPE Atlas, IODA', group: 'live', on: true },
   { id: 'exchanges', label: 'Internet-Standorte', source: null, group: 'base', on: false },
   { id: 'places', label: 'Orte', source: null, group: 'base', on: true },
   { id: 'roads', label: 'Autobahnen', source: null, group: 'base', on: true },
@@ -59,6 +59,84 @@ function kmToArea(areas: number[][][], p: LatLon): number {
   }
   return distanceKm(p, { lat: p.lat + min, lon: p.lon });
 }
+
+/** Umgrenzung eines Rings; wird bei jeder Kartenbewegung gebraucht, deshalb nur einmal berechnet. */
+const ringBoxes = new WeakMap<number[], Box>();
+function boxOf(r: number[]): Box {
+  let box = ringBoxes.get(r);
+  if (!box) {
+    const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < r.length; i += 2) {
+      b[0] = Math.min(b[0], r[i]);
+      b[1] = Math.min(b[1], r[i + 1]);
+      b[2] = Math.max(b[2], r[i]);
+      b[3] = Math.max(b[3], r[i + 1]);
+    }
+    ringBoxes.set(r, (box = b));
+  }
+  return box;
+}
+
+/** Schneidet die Strecke a–b das Rechteck? (Liang-Barsky) */
+function crosses(aLat: number, aLon: number, bLat: number, bLon: number, [s, w, n, e]: Box): boolean {
+  let [from, to] = [0, 1];
+  for (const [start, delta, lo, hi] of [[aLat, bLat - aLat, s, n], [aLon, bLon - aLon, w, e]]) {
+    if (!delta) {
+      if (start < lo || start > hi) return false;
+      continue;
+    }
+    const [t0, t1] = [(lo - start) / delta, (hi - start) / delta];
+    from = Math.max(from, Math.min(t0, t1));
+    to = Math.min(to, Math.max(t0, t1));
+  }
+  return from <= to;
+}
+
+/** Liegt ein Teil des Gebiets im Ausschnitt? */
+export function touches(w: { areas: number[][][] }, box: Box): boolean {
+  const [s, west, n, e] = box;
+  const near = w.areas.filter(([outer]) => {
+    const b = boxOf(outer);
+    return b[0] <= n && b[2] >= s && b[1] <= e && b[3] >= west;
+  });
+  if (!near.length) return false;
+  // Kein Rand im Bild: Dann liegt der Ausschnitt ganz im Gebiet oder ganz daneben
+  return (
+    near.flat().some((r) => {
+      for (let i = 2; i < r.length; i += 2) if (crosses(r[i - 2], r[i - 1], r[i], r[i + 1], box)) return true;
+      return false;
+    }) || covers({ areas: near }, { lat: (s + n) / 2, lon: (west + e) / 2 })
+  );
+}
+
+export interface InView<T> {
+  w: T;
+  /** Abstand zur Kartenmitte; 0 = gilt dort. */
+  km: number;
+  /** Zusammengefasste gleichartige Warnungen in anderen Gebieten. */
+  more: number;
+}
+/**
+ * Warnungen im Ausschnitt: erst was in der Kartenmitte gilt, dann nach Stufe und Entfernung.
+ * Abseits der Mitte steht jede Art (`kind`) nur einmal da, mit ihrer nächsten Warnung.
+ */
+export function inViewFrom<T extends { level: number; areas: number[][][] }>(list: T[], centre: LatLon, box: Box, kind: (w: T) => string): InView<T>[] {
+  const all = list
+    .filter((w) => touches(w, box))
+    .map((w) => ({ w, km: covers(w, centre) ? 0 : kmToArea(w.areas, centre), more: 0 }))
+    .sort((a, b) => Number(a.km > 0) - Number(b.km > 0) || b.w.level - a.w.level || a.km - b.km);
+  const first = new Map<string, InView<T>>();
+  return all.filter((x) => {
+    if (!x.km) return true;
+    const known = first.get(kind(x.w));
+    if (known) known.more++;
+    else first.set(kind(x.w), x);
+    return !known;
+  });
+}
+/** Alles im Ausschnitt, das Nächste zur Kartenmitte zuerst. */
+export const nearestIn = <T extends LatLon>(list: T[], centre: LatLon, box: Box): { item: T; km: number }[] =>
+  list.filter((p) => inBox(p, box)).map((item) => ({ item, km: distanceKm(centre, item) })).sort((a, b) => a.km - b.km);
 
 /** NINA-Gebiete sind oft nur ein Straßenzug: Auch was in der Nähe gilt, zählt. */
 export const NEAR_KM = 10;

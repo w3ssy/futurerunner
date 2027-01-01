@@ -106,7 +106,7 @@ export function quotaPauseMs(headers: Headers): number {
 }
 
 /**
- * Luftraum um Köln für die Live-Karte. Holt nur auf Anfrage und höchstens im Cache-Takt.
+ * Luftraum über Deutschland für die Live-Karte. Holt nur auf Anfrage und höchstens im Cache-Takt.
  * Fällt die Hauptquelle aus, springt die Reserve ein, bis die Hauptquelle wieder antwortet.
  */
 export class AirspaceService {

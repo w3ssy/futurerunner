@@ -18,10 +18,12 @@ export interface Size {
 const RAD = Math.PI / 180;
 const EARTH_KM = 40_075.017;
 export const MIN_SPAN_KM = 12;
-/** Gebiet der Live-Daten [Süd, West, Nord, Ost], wie BBOX in scripts/build-map.mjs und hazards.bbox im Server. */
-export const REGION = [49.5, 4.6, 52.4, 9.4] as const;
-/** Schmaler als so viele Bildpunkte zeigt die Karte das Gebiet nur noch als Rahmen. */
-const OVERVIEW_PX = 160;
+/** Ausschnitt der Erde: [Süd, West, Nord, Ost] */
+export type Box = readonly [number, number, number, number];
+/** Gebiet der genauen Karte und der Live-Daten, wie REGION in scripts/build-map.mjs und hazards.bbox im Server. */
+export const REGION: Box = [47.2, 4.6, 55.1, 15.1];
+/** Schmaler als so viele Bildpunkte zeigt die Karte vom Gebiet nur noch den Umriss. */
+const OVERVIEW_PX = 300;
 
 export const worldX = (lon: number) => (lon + 180) / 360;
 export const worldY = (lat: number) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2)) / (2 * Math.PI);
@@ -45,14 +47,28 @@ const WORLD = { x0: 0, x1: 1, y0: worldY(83.7), y1: worldY(-58) };
 export const minScale = (size: Size) => Math.min(size.w, size.h / (WORLD.y1 - WORLD.y0));
 export const worldView = (size: Size): View => ({ x: 0.5, y: (WORLD.y0 + WORLD.y1) / 2, scale: minScale(size) });
 
+/** Anteil der Höhe, den Titelzeile und Radarleiste verdecken. */
+const [TOP, BOTTOM] = [0.07, 0.17];
+/** Ganz Deutschland im freien Teil des Bilds, aber nie so klein, dass die Live-Daten verschwinden. */
+export function countryView(size: Size): View {
+  const [s, w, n, e] = REGION;
+  const [x0, x1, y0, y1] = [worldX(w), worldX(e), worldY(n), worldY(s)];
+  const scale = Math.max((OVERVIEW_PX + 1) / (x1 - x0), Math.min(size.w / (x1 - x0), (size.h * (1 - TOP - BOTTOM)) / (y1 - y0)));
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + ((BOTTOM - TOP) / 2) * (size.h / scale), scale };
+}
+
 /** Zoomstufe wie bei Kartendiensten: 0 = Welt auf 256 Bildpunkten. */
 export const zoomLevel = (v: View) => Math.log2(v.scale / 256);
 /** So weit weg, dass Flugzeuge und Messpunkte nur noch ein Haufen wären. */
 export const isOverview = (v: View) => ((REGION[3] - REGION[1]) / 360) * v.scale < OVERVIEW_PX;
-export function inView(p: LatLon, v: View, size: Size): boolean {
-  const [x, y] = toScreen(p, v, size);
-  return x >= 0 && y >= 0 && x <= size.w && y <= size.h;
+
+export const centreOf = (v: View): LatLon => ({ lat: latOf(v.y), lon: v.x * 360 - 180 });
+/** Sichtbarer Ausschnitt. */
+export function visibleBox(v: View, size: Size): Box {
+  const [hw, hh] = [size.w / 2 / v.scale, size.h / 2 / v.scale];
+  return [latOf(v.y + hh), (v.x - hw) * 360 - 180, latOf(v.y - hh), (v.x + hw) * 360 - 180];
 }
+export const inBox = (p: LatLon, [s, w, n, e]: Box) => p.lat >= s && p.lat <= n && p.lon >= w && p.lon <= e;
 
 /** Hält die Karte im Bild: Ränder der Welt bleiben außen, was ganz hineinpasst, steht mittig. */
 export function clampView(v: View, size: Size): View {

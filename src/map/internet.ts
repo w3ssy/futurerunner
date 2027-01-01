@@ -1,5 +1,5 @@
 import type { InternetPayload, InternetProbe } from '../../shared/types';
-import dataUrl from '../assets/map/koeln-internet.json?url';
+import dataUrl from '../assets/map/internet-sites.json?url';
 import { pxPerKm, toScreen, type LatLon, type Size, type View } from './geo';
 import type { Layers } from './layers';
 
@@ -113,7 +113,7 @@ export function netTrouble(data: InternetPayload | null, now: number): NetTroubl
   return {
     messages: [
       ...(reach && fresh(reach.at) && reach.changePercent <= REACH_DROP_PERCENT ? [`Internet in NRW gestört: ${percent.format(-reach.changePercent)} % weniger Netze erreichbar als üblich`] : []),
-      ...losses.map((n) => `Internet ${n.name} gestört: ${n.lost.length} von ${n.total} Messpunkten ausgefallen`),
+      ...losses.map((n) => `Internet ${n.name} um Köln gestört: ${n.lost.length} von ${n.total} Messpunkten ausgefallen`),
     ],
     probes: losses.flatMap((n) => n.lost),
   };

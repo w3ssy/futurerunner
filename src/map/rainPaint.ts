@@ -18,7 +18,7 @@ const RAMP: [number, number, number, number, number][] = [
   [12, 255, 110, 60, 0.92],
   [15, 255, 225, 110, 0.95],
 ];
-/** Außerhalb der Radarabdeckung: grau statt scheinbar trocken. */
+/** Ohne Radardaten: grau statt scheinbar trocken. */
 const NO_DATA = [126, 126, 126, 0.28] as const;
 
 export function rainColor(level: number): [number, number, number, number] {
@@ -70,8 +70,8 @@ export function blur(field: Float32Array, w: number, h: number, radius: number, 
   return a;
 }
 
-/** Färbt ein DWD-Bild (RGBA) an Ort und Stelle um. */
-export function paintRain(px: Uint8ClampedArray, w: number, h: number) {
+/** Färbt ein DWD-Bild (RGBA) an Ort und Stelle um; fehlende Daten nur, wo `expected` gesetzt ist (ohne Angabe überall). */
+export function paintRain(px: Uint8ClampedArray, w: number, h: number, expected?: Uint8Array) {
   const levels = new Float32Array(w * h);
   const missing = new Uint8Array(w * h);
   for (let i = 0; i < levels.length; i++) {
@@ -79,11 +79,11 @@ export function paintRain(px: Uint8ClampedArray, w: number, h: number) {
     if (l < 0) missing[i] = 1;
     else levels[i] = l;
   }
-  // Ein Rasterfeld ist gut 2 Bildpunkte breit: so viel Glättung, dass die Stufen verschwinden, Schauer aber bleiben
-  const smooth = blur(levels, w, h, 2, 2);
+  // Ein Rasterfeld ist knapp 1,5 Bildpunkte breit: so viel Glättung, dass die Stufen verschwinden, Schauer aber bleiben
+  const smooth = blur(levels, w, h, 1, 2);
   const table = Array.from({ length: 15 * 16 + 1 }, (_, i) => rainColor(i / 16));
   for (let i = 0; i < smooth.length; i++) {
-    const c = missing[i] ? NO_DATA : table[Math.min(table.length - 1, Math.max(0, Math.round(smooth[i] * 16)))];
+    const c = missing[i] && (!expected || expected[i]) ? NO_DATA : table[Math.min(table.length - 1, Math.max(0, Math.round(smooth[i] * 16)))];
     px[i * 4] = c[0];
     px[i * 4 + 1] = c[1];
     px[i * 4 + 2] = c[2];

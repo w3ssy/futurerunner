@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CivilWarning, HazardsPayload, WeatherWarning } from '../../shared/types.js';
-import { civilNear, parseLayers, warningsAt } from './layers.js';
+import { civilNear, inViewFrom, nearestIn, parseLayers, touches, warningsAt } from './layers.js';
 
 const box = (s: number, w: number, n: number, e: number) => [s, w, s, e, n, e, n, w, s, w];
 const warning = (id: string, level: 1 | 2, areas: number[][][]): WeatherWarning => ({ id, event: id, level, onset: '2027-01-01T09:00:00Z', expires: '2027-01-01T14:00:00Z', description: '', areas });
@@ -39,4 +39,36 @@ test('NINA in der Nähe: erst was am Ort gilt, dann Stufe und Entfernung', () =>
   assert.deepEqual(list.map((x) => x.w.id), ['hier', 'gefahr', 'nah']);
   assert.equal(list[0].km, 0);
   assert.ok(Math.abs(list[2].km - 1.11) < 0.02, `${list[2].km}`);
+});
+
+test('Ausschnitt: Gebiet berührt, umschließt oder verfehlt ihn', () => {
+  const view = [50, 6, 51, 8] as const;
+  const at = (...rings: number[][]) => touches({ areas: [rings] }, view);
+  assert.ok(at(box(50.4, 6.5, 50.6, 7)), 'ganz im Bild');
+  assert.ok(at(box(45, 0, 55, 12)), 'umschließt das Bild');
+  assert.ok(at(box(50.4, 0, 50.6, 12)), 'läuft quer durch, ohne Ecke im Bild');
+  assert.ok(!at(box(52, 6, 53, 8)));
+  assert.ok(!at(box(45, 0, 55, 12), box(49, 5, 52, 9)), 'Bild liegt im Loch');
+  // Umgrenzung überlappt, die Fläche nicht
+  assert.ok(!at([49, 5, 53, 5, 53, 9, 52.9, 5.1, 49, 5]));
+});
+
+test('Ausschnitt: Mitte zuerst, dann Stufe und Entfernung; Gleichartiges abseits nur einmal', () => {
+  const list = [
+    warning('frost', 1, [[box(50.4, 6.9, 50.6, 7.1)]]),
+    warning('frost', 1, [[box(50.3, 6.8, 50.7, 7.2)]]),
+    warning('glätte', 1, [[box(50.8, 6.9, 50.9, 7.1)]]),
+    warning('glätte', 1, [[box(50.6, 6.9, 50.7, 7.1)]]),
+    warning('sturm', 2, [[box(50.9, 7.5, 51, 7.9)]]),
+    warning('fern', 2, [[box(53, 9, 54, 10)]]),
+  ];
+  const out = inViewFrom(list, { lat: 50.5, lon: 7 }, [50, 6, 51, 8], (w) => w.event);
+  assert.deepEqual(out.map((x) => [x.w.event, x.more]), [['frost', 0], ['frost', 0], ['sturm', 0], ['glätte', 1]]);
+  assert.ok(Math.abs(out[3].km - 11.1) < 0.1, 'die nähere steht da');
+});
+
+test('Ausschnitt: nur Sichtbares, das Nächste zur Mitte zuerst', () => {
+  const p = (id: string, lat: number, lon: number) => ({ id, lat, lon });
+  const out = nearestIn([p('a', 50.9, 7), p('b', 50.6, 7), p('weg', 52, 7)], { lat: 50.5, lon: 7 }, [50, 6, 51, 8]);
+  assert.deepEqual(out.map((x) => x.item.id), ['b', 'a']);
 });

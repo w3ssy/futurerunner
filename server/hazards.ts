@@ -124,7 +124,7 @@ export class Source<T> {
   }
 }
 
-/** Unwetter- und NINA-Warnungen, Erdbeben und Strahlungsmesswerte rund um Köln; holt nur auf Anfrage. */
+/** Unwetter- und NINA-Warnungen, Erdbeben und Strahlungsmesswerte für Deutschland; holt nur auf Anfrage. */
 export class HazardsService {
   private readonly warnings: Source<WeatherWarning>;
   private readonly nina: Source<CivilWarning>;

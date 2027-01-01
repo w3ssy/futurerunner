@@ -260,10 +260,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       enabled: bool(env.AIRSPACE_ENABLED, true),
       fiUrl: (env.ADSBFI_API_URL?.trim() || 'https://opendata.adsb.fi/api/v3').replace(/\/+$/, ''),
       lolUrl: (env.ADSB_API_URL?.trim() || 'https://api.adsb.lol/v2').replace(/\/+$/, ''),
-      lat: 50.9375,
-      lon: 6.9736,
-      // ca. 185 km – so weit reicht auch die Kartengrundlage
-      radiusNm: 100,
+      lat: 51.2,
+      lon: 10.4,
+      // Mehr erlauben adsb.fi und adsb.lol je Abruf nicht; von der Landesmitte aus reicht es für ganz Deutschland
+      radiusNm: 250,
       listUrl: env.AIRCRAFT_LIST_URL?.trim() || 'https://raw.githubusercontent.com/sdr-enthusiasts/plane-alert-db/main/plane-alert-db.csv',
       // etwas kürzer als der Takt der großen Karte (10 s), sonst bekommt jede zweite Abfrage den alten Stand
       cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 8, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
@@ -276,8 +276,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       emscUrl: env.EMSC_API_URL?.trim() || 'https://www.seismicportal.eu/fdsnws/event/1/query',
       bfsUrl: env.BFS_WFS_URL?.trim() || 'https://www.imis.bfs.de/ogc/opendata/ows',
       ninaUrl: env.NINA_API_URL?.trim() || 'https://warnung.bund.de/api31',
-      // wie BBOX in scripts/build-map.mjs
-      bbox: [49.5, 4.6, 52.4, 9.4],
+      // wie REGION in scripts/build-map.mjs und src/map/geo.ts
+      bbox: [47.2, 4.6, 55.1, 15.1],
       retryAfterFailureMs: num(env.HAZARDS_RETRY_SECONDS, 90, problems, 'HAZARDS_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.HAZARDS_TIMEOUT_SECONDS, 15, problems, 'HAZARDS_TIMEOUT_SECONDS', 1) * 1000,
     },

@@ -1,4 +1,5 @@
 import type { CivilWarning, Earthquake, HazardsPayload, RadiationStation, WeatherWarning } from '../../shared/types';
+import { trace, type Line } from './baseMap';
 import { latOf, pxPerKm, toScreen, worldX, worldY, type LatLon, type Size, type View } from './geo';
 import { covers, RADIATION_USUAL_MAX, type Layers } from './layers';
 
@@ -16,36 +17,35 @@ export const dose = (v: number) => `${micro.format(v)} µSv/h`;
 const quakeRadius = (m: number) => 4 + Math.max(0, m) * 3.5;
 
 type Area = { areas: number[][][] };
-/** Umrechnung in Weltkoordinaten nur einmal je Datenstand. */
-const worldCache = new WeakMap<Area, Float64Array[][]>();
-function world(w: Area): Float64Array[][] {
+/** Umrechnung in Weltkoordinaten nur einmal je Datenstand; je Teilgebiet der Außenring zuerst. */
+const worldCache = new WeakMap<Area, Line[][]>();
+function world(w: Area): Line[][] {
   let areas = worldCache.get(w);
   if (!areas) {
-    areas = w.areas.map((rings) => rings.map((r) => Float64Array.from(r, (_v, i) => (i % 2 ? worldY(r[i - 1]) : worldX(r[i + 1])))));
+    areas = w.areas.map((rings) =>
+      rings.map((r) => {
+        const xy = new Float64Array(r.length);
+        const box: Line['box'] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < r.length; i += 2) {
+          const x = (xy[i] = worldX(r[i + 1]));
+          const y = (xy[i + 1] = worldY(r[i]));
+          box[0] = Math.min(box[0], x);
+          box[1] = Math.min(box[1], y);
+          box[2] = Math.max(box[2], x);
+          box[3] = Math.max(box[3], y);
+        }
+        return { xy, box };
+      }),
+    );
     worldCache.set(w, areas);
   }
   return areas;
 }
 
-function tracePath(ctx: CanvasRenderingContext2D, w: Area, v: View, size: Size) {
-  ctx.beginPath();
-  for (const rings of world(w)) {
-    for (const r of rings) {
-      for (let i = 0; i < r.length; i += 2) {
-        const x = (r[i] - v.x) * v.scale + size.w / 2;
-        const y = (r[i + 1] - v.y) * v.scale + size.h / 2;
-        if (i) ctx.lineTo(x, y);
-        else ctx.moveTo(x, y);
-      }
-      ctx.closePath();
-    }
-  }
-}
-
 /** Warnflächen: gültige gefüllt, angekündigte nur schwach mit gestricheltem Rand. */
 export function drawWarnings(ctx: CanvasRenderingContext2D, list: WeatherWarning[], v: View, size: Size, now: number) {
   for (const w of list) {
-    tracePath(ctx, w, v, size);
+    trace(ctx, world(w).flat(), v, size);
     const active = Date.parse(w.onset) <= now;
     ctx.fillStyle = ctx.strokeStyle = WARNING_COLOR[w.level];
     ctx.globalAlpha = active ? 0.12 : 0.015;
@@ -65,14 +65,7 @@ function mainBox(w: CivilWarning) {
   let best = boxCache.get(w);
   if (!best) {
     let max = -1;
-    for (const [outer] of world(w)) {
-      const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < outer.length; i += 2) {
-        b[0] = Math.min(b[0], outer[i]);
-        b[1] = Math.min(b[1], outer[i + 1]);
-        b[2] = Math.max(b[2], outer[i]);
-        b[3] = Math.max(b[3], outer[i + 1]);
-      }
+    for (const [{ box: b }] of world(w)) {
       const area = (b[2] - b[0]) * (b[3] - b[1]);
       if (area > max) [max, best] = [area, b];
     }
@@ -90,7 +83,7 @@ export function drawCivil(ctx: CanvasRenderingContext2D, list: CivilWarning[], v
   for (const w of list) {
     const active = w.id === selected;
     ctx.fillStyle = ctx.strokeStyle = CIVIL_COLOR[w.level];
-    tracePath(ctx, w, v, size);
+    trace(ctx, world(w).flat(), v, size);
     ctx.globalAlpha = active ? 0.3 : 0.16;
     ctx.fill('evenodd');
     ctx.globalAlpha = active ? 1 : 0.8;
@@ -153,7 +146,7 @@ export function drawPoints(ctx: CanvasRenderingContext2D, h: HazardsPayload, lay
       if (!visible(x, y)) continue;
       ctx.fillStyle = radiationColor(s.value);
       // Raute, damit Messstellen nicht wie Orte aussehen
-      const r = compact ? 1.8 : 4;
+      const r = compact ? 1.8 : pxPerKm(v) < 3 ? 2.2 : 4;
       ctx.beginPath();
       ctx.moveTo(x, y - r);
       ctx.lineTo(x + r, y);

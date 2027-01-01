@@ -1,6 +1,6 @@
 // Baut die grobe Weltkarte der Lagekarte aus Natural Earth (1:50 Mio., gemeinfrei):
 //   node scripts/build-world.mjs   →   src/assets/map/world-map.json
-// Die Umgebung von Köln kommt genauer aus scripts/build-map.mjs.
+// Deutschland kommt genauer aus scripts/build-map.mjs.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -42,7 +42,7 @@ function simplify(line) {
   return line.filter((_, i) => keep[i]);
 }
 
-/** Ganzzahlig und als Differenzen: [lat, lon, dLat, dLon, …], wie in koeln-map.json */
+/** Ganzzahlig und als Differenzen: [lat, lon, dLat, dLon, …], wie in base-map.json */
 function encode(line) {
   const out = [];
   let [pLat, pLon] = [0, 0];

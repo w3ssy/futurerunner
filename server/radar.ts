@@ -25,7 +25,10 @@ const FORECAST_MIN = 120;
 const FRAME_STEP = 10;
 /** Bilder bleiben etwas länger gültig als die Zeitleiste, falls ein Browser noch die vorige Liste hat. */
 const KEEP_MIN = PAST_MIN + 60;
-const WIDTH = 720;
+/** Rund 0,7 km je Bildpunkt; das Radar selbst löst 1 km auf. */
+const WIDTH = 1100;
+/** So viel Grad reicht das Bild über den Ausschnitt hinaus: Dort blendet die Karte den Regen weich aus. */
+const MARGIN = 0.6;
 /** Einzelne Bilder scheitern beim DWD gelegentlich kurz; dann einmal nachfassen. */
 const IMAGE_RETRY_MS = 700;
 
@@ -50,8 +53,11 @@ export class RadarService {
   private readonly images = new Map<string, Promise<Buffer | null>>();
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
+  private readonly bounds: RadarOptions['bbox'];
 
   constructor(private readonly o: RadarOptions) {
+    const [s, w, n, e] = o.bbox;
+    this.bounds = [s - MARGIN, w - MARGIN, n + MARGIN, e + MARGIN];
     this.fetchImpl = o.fetchImpl ?? fetch;
     this.now = o.now ?? Date.now;
   }
@@ -69,7 +75,7 @@ export class RadarService {
     if (ref === null) throw new RadarUnavailableError(this.failure?.reason ?? 'Regenradar nicht erreichbar');
     const frames: RadarPayload['frames'] = [];
     for (let m = -PAST_MIN; m <= FORECAST_MIN; m += FRAME_STEP) frames.push({ minutes: m, at: iso(ref + m), id: `${Math.min(ref, ref + m)}-${ref + m}` });
-    return { reference: iso(ref), bounds: this.o.bbox, frames, fetchedAt: new Date(this.fetchedAt).toISOString(), error: this.failure?.reason ?? null };
+    return { reference: iso(ref), bounds: this.bounds, frames, fetchedAt: new Date(this.fetchedAt).toISOString(), error: this.failure?.reason ?? null };
   }
 
   /** Bild aus der Zeitleiste; null bei unbekannter Kennung oder wenn der DWD keines hat. */
@@ -130,7 +136,7 @@ export class RadarService {
   }
 
   private async fetchImage(ref: number, at: number): Promise<Buffer | null> {
-    const [s, w, n, e] = this.o.bbox;
+    const [s, w, n, e] = this.bounds;
     const [x0, y0] = mercator(s, w);
     const [x1, y1] = mercator(n, e);
     this.o.log?.info({ provider: 'DWD-Radar', requests: 1 }, 'Externer Abruf');

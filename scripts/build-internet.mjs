@@ -1,19 +1,19 @@
 // Baut Rechenzentren und Vermittlungsstellen der Lagekarte aus OpenStreetMap (Overpass API):
-//   node scripts/build-internet.mjs   →   src/assets/map/koeln-internet.json
+//   node scripts/build-internet.mjs   →   src/assets/map/internet-sites.json
 // Daten: © OpenStreetMap-Mitwirkende, ODbL 1.0 (Hinweis steht in der Karte).
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const OUT = fileURLToPath(new URL('../src/assets/map/koeln-internet.json', import.meta.url));
-const BBOX = '49.5,4.6,52.4,9.4'; // wie scripts/build-map.mjs
+const OUT = fileURLToPath(new URL('../src/assets/map/internet-sites.json', import.meta.url));
+const BBOX = '47.2,4.6,55.1,15.1'; // wie scripts/build-map.mjs
 
 const res = await fetch('https://overpass-api.de/api/interpreter', {
   method: 'POST',
   headers: { 'user-agent': 'map-build-script' },
   body: new URLSearchParams({
-    data: `[out:json][timeout:90];(nwr[telecom~"^(exchange|data_center)$"](${BBOX});nwr[building=data_center](${BBOX}););out tags center;`,
+    data: `[out:json][timeout:180];(nwr[telecom~"^(exchange|data_center)$"](${BBOX});nwr[building=data_center](${BBOX}););out tags center;`,
   }),
-  signal: AbortSignal.timeout(120_000),
+  signal: AbortSignal.timeout(200_000),
 });
 if (!res.ok) throw new Error(`Overpass: HTTP ${res.status}`);
 const { elements } = await res.json();

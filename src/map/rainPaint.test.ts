@@ -28,10 +28,13 @@ test('Regenfarben: Trockenes bleibt durchsichtig, Regen deckt, Lücken sind grau
   const px = new Uint8ClampedArray(w * w * 4);
   for (let y = 0; y < w; y++) for (let x = 20; x < w; x++) px.set([1, 153, 52, 255], (y * w + x) * 4);
   px.set([126, 126, 126, 77], 0);
+  const abroad = px.slice();
   paintRain(px, w, w);
   const at = (x: number, y: number) => [...px.slice((y * w + x) * 4, (y * w + x) * 4 + 4)];
   assert.equal(at(8, 15)[3], 0);
   assert.ok(at(27, 15)[3] > 120);
   assert.ok(at(19, 15)[3] > 0 && at(19, 15)[3] < at(27, 15)[3], 'weicher Rand');
   assert.deepEqual(at(0, 0).slice(0, 3), [126, 126, 126]);
+  paintRain(abroad, w, w, new Uint8Array(w * w));
+  assert.equal(abroad[3], 0, 'wo keine Daten zu erwarten sind, bleibt es frei');
 });
