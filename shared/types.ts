@@ -426,6 +426,14 @@ export interface Aircraft {
   at: string;
 }
 
+/** Foto eines Flugzeugs; Fotograf und Link müssen genannt werden. */
+export interface AircraftPhoto {
+  /** Vorschaubild als data-URL. */
+  image: string;
+  link: string;
+  photographer: string;
+}
+
 export interface AirspacePayload {
   source: string;
   /** Mittelpunkt und Umkreis der Abfrage. */

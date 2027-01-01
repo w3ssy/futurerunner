@@ -1,4 +1,4 @@
-import type { AirspacePayload, ApiError, ControlCenterPayload, FlightsPayload, HazardsPayload, InternetPayload, NewsPayload, RadarPayload, RhinePayload, SessionInfo, SocialPayload, StatsPayload, TickerPayload, TvPayload, WeatherPayload } from '../shared/types';
+import type { AircraftPhoto, AirspacePayload, ApiError, ControlCenterPayload, FlightsPayload, HazardsPayload, InternetPayload, NewsPayload, RadarPayload, RhinePayload, SessionInfo, SocialPayload, StatsPayload, TickerPayload, TvPayload, WeatherPayload } from '../shared/types';
 
 /** Sitzung fehlt oder ist abgelaufen. */
 export class UnauthorizedError extends Error {}
@@ -53,6 +53,7 @@ export const api = {
   controlCenter: () => call<ControlCenterPayload>('/api/control-center'),
   flights: () => call<FlightsPayload>('/api/flights'),
   airspace: () => call<AirspacePayload>('/api/airspace'),
+  aircraftPhoto: (id: string, registration: string) => call<{ photo: AircraftPhoto | null }>(`/api/aircraft-photo/${id}/${encodeURIComponent(registration)}`),
   hazards: () => call<HazardsPayload>('/api/hazards'),
   internet: () => call<InternetPayload>('/api/internet'),
   radar: () => call<RadarPayload>('/api/radar'),

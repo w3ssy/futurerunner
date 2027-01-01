@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { Aircraft, AircraftKind, CivilWarning, HazardsPayload, HazardSource, WeatherWarning } from '../../shared/types';
+import type { Aircraft, AircraftKind, AircraftPhoto, CivilWarning, HazardsPayload, HazardSource, WeatherWarning } from '../../shared/types';
 import { api } from '../api';
 import { compass, count, formatTime, relativeAge } from '../format';
 import { usePolling } from '../hooks';
@@ -952,6 +952,8 @@ function Details({ a, lost, km, followed, onFollow, onClose }: { a: Aircraft; lo
       <button type="button" className="lmap-btn lmap-detail-close" aria-label="Auswahl aufheben" onClick={onClose}>
         ×
       </button>
+      {/* „~“: keine echte ICAO-Adresse; ohne Kennzeichen lässt sich das Foto nicht prüfen */}
+      {a.id.startsWith('~') || !a.registration ? null : <Photo key={a.id} id={a.id} registration={a.registration} />}
       <h3 className="lmap-detail-name">{aircraftName(a)}</h3>
       <p className="lmap-dim">
         {a.helicopter ? 'Hubschrauber · ' : ''}
@@ -997,6 +999,37 @@ function Details({ a, lost, km, followed, onFollow, onClose }: { a: Aircraft; lo
         </button>
       )}
     </div>
+  );
+}
+
+/** Kopfbild der Angaben; ohne Foto bleibt der Kopf schlicht. */
+function Photo({ id, registration }: { id: string; registration: string }) {
+  const [photo, setPhoto] = useState<AircraftPhoto | null>(null);
+  useEffect(() => {
+    let active = true;
+    api.aircraftPhoto(id, registration).then(
+      (r) => active && setPhoto(r.photo),
+      () => {
+        /* Schmuck, die Angaben stehen auch ohne Foto */
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, registration]);
+  if (!photo) return null;
+  return (
+    <figure className="lmap-photo">
+      <a href={photo.link} target="_blank" rel="noopener noreferrer" title="Großes Foto auf airport-data.com">
+        <img src={photo.image} alt={`Foto von ${registration}`} width={150} height={100} />
+      </a>
+      <figcaption>
+        © {photo.photographer} ·{' '}
+        <a href={photo.link} target="_blank" rel="noopener noreferrer">
+          airport-data.com
+        </a>
+      </figcaption>
+    </figure>
   );
 }
 

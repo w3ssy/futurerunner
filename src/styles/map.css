@@ -347,11 +347,13 @@
 }
 .lmap-detail {
   position: relative;
+  display: flow-root;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid rgba(244, 236, 219, 0.18);
 }
 .lmap-detail-close {
   position: absolute;
+  z-index: 1;
   top: 0;
   right: 0;
   min-width: 2rem;
@@ -382,6 +384,40 @@
   display: inline-block;
   margin-top: 0.5rem;
   color: #ffab55;
+}
+/* Kopfbild bis an den Rand des Felds (Innenabstand von .lmap-box); unten läuft es aus, dort steht der Name */
+.lmap-photo {
+  position: relative;
+  margin: -0.75rem -0.75rem -1.5rem;
+}
+.lmap-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 5px 5px 0 0;
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+.lmap-photo figcaption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: calc(100% - 3.5rem);
+  padding: 0.1rem 0.45rem;
+  border-radius: 5px 0 5px 0;
+  background: rgba(6, 12, 17, 0.72);
+  font-size: 0.7rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.lmap-photo figcaption a {
+  color: inherit;
+}
+.lmap-photo + .lmap-detail-name {
+  position: relative;
+  width: fit-content;
+  text-shadow: 0 0 6px #060c11, 0 1px 2px #060c11;
 }
 .lmap-follow {
   margin-top: 0.6rem;
@@ -586,6 +622,10 @@
   .lmap-detail {
     padding: 0;
     border: 0;
+  }
+  .lmap-photo img {
+    height: 6rem;
+    aspect-ratio: auto;
   }
   .lmap-side {
     top: auto;

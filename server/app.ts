@@ -18,6 +18,7 @@ import { HazardsService } from './hazards.js';
 import { InternetService } from './internet.js';
 import { RadarService, RadarUnavailableError } from './radar.js';
 import { AircraftRegistry } from './aircraftRegistry.js';
+import { AircraftPhotoService, AircraftPhotoUnavailableError } from './aircraftPhotos.js';
 import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
 import { createSocialService, type SocialService } from './social.js';
 import { recordControlCenter, recordSocial, StatsStore } from './stats.js';
@@ -109,6 +110,18 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
       })
     : undefined;
   const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, registry, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
+  const photos = config.airspace.enabled
+    ? new AircraftPhotoService({
+        url: config.airspace.photoUrl,
+        registryUrl: config.airspace.photoRegistryUrl,
+        cacheTtlMs: 86_400_000,
+        retryAfterFailureMs: 60_000,
+        timeoutMs: config.airspace.timeoutMs,
+        fetchImpl: deps.fetchImpl,
+        now,
+        log: app.log,
+      })
+    : null;
   const hazards = config.hazards.enabled ? new HazardsService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const radar = config.hazards.enabled ? new RadarService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const internet = config.internet.enabled ? new InternetService({ ...config.internet, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
@@ -432,6 +445,17 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
         if (err instanceof AirspaceUnavailableError) {
           return apiError(reply, 503, { error: 'airspace_unavailable', message: err.message });
         }
+        throw err;
+      }
+    });
+
+    priv.get<{ Params: { id: string; registration: string } }>('/api/aircraft-photo/:id/:registration', async (req, reply) => {
+      const { id, registration } = req.params;
+      if (!photos || !/^[0-9a-f]{6}$/.test(id) || registration.length > 12) return apiError(reply, 404, { error: 'not_found', message: 'Kein Foto vorhanden' });
+      try {
+        return { photo: await photos.get(id, registration) };
+      } catch (err) {
+        if (err instanceof AircraftPhotoUnavailableError) return apiError(reply, 503, { error: 'photo_unavailable', message: err.message });
         throw err;
       }
     });

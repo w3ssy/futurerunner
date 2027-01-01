@@ -65,6 +65,10 @@ export interface AppConfig {
     lat: number;
     lon: number;
     radiusNm: number;
+    /** Fotos der Flugzeuge (airport-data.com). */
+    photoUrl: string;
+    /** Verzeichnis, das Adresse und Kennzeichen vor dem Foto gegenprüft (adsbdb.com). */
+    photoRegistryUrl: string;
     /** Liste der Polizei-, Rettungs- und Militärmaschinen (plane-alert-db). */
     listUrl: string;
     cacheTtlMs: number;
@@ -264,6 +268,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       lon: 10.4,
       // Mehr erlauben adsb.fi und adsb.lol je Abruf nicht; von der Landesmitte aus reicht es für ganz Deutschland
       radiusNm: 250,
+      photoUrl: 'https://airport-data.com/api/ac_thumb.json',
+      photoRegistryUrl: 'https://api.adsbdb.com/v0/aircraft',
       listUrl: env.AIRCRAFT_LIST_URL?.trim() || 'https://raw.githubusercontent.com/sdr-enthusiasts/plane-alert-db/main/plane-alert-db.csv',
       // etwas kürzer als der Takt der großen Karte (10 s), sonst bekommt jede zweite Abfrage den alten Stand
       cacheTtlMs: num(env.AIRSPACE_CACHE_SECONDS, 8, problems, 'AIRSPACE_CACHE_SECONDS', 5) * 1000,
