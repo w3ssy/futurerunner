@@ -121,6 +121,17 @@ function sessionCookie(res: { cookies: { name: string; value: string }[] }): str
   return `${SESSION_COOKIE}=${c.value}`;
 }
 
+test('Zuhause: kommt nur mit Sitzung, unvollständige Angaben fallen auf', async () => {
+  const { app } = await setup({ HOME_LAT: '50.1', HOME_LON: '7.2' });
+  assert.ok(!(await app.inject({ url: '/api/session' })).body.includes('50.1'));
+  const res = await login(app);
+  assert.deepEqual(res.json().home, { lat: 50.1, lon: 7.2 });
+  const session = await app.inject({ url: '/api/session', headers: { cookie: sessionCookie(res) } });
+  assert.deepEqual(session.json().home, { lat: 50.1, lon: 7.2 });
+  await assert.rejects(setup({ HOME_LAT: '50.1' }), /HOME_LAT und HOME_LON/);
+  await assert.rejects(setup({ HOME_LAT: '91', HOME_LON: '7' }), /höchstens 90/);
+});
+
 test('private Endpunkte verlangen eine Sitzung', async () => {
   const { app } = await setup();
   for (const url of ['/api/session', '/api/weather', '/api/social', '/api/airspace', '/api/aircraft-photo/3c6444/D-AIBD', '/api/hazards', '/api/internet', '/api/radar', '/api/radar/29000000-29000000']) {

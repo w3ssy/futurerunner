@@ -57,6 +57,8 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
+  /** Zuhause auf der Lagekarte (HOME_LAT, HOME_LON); ohne Angabe Köln-Deutz. */
+  home: { lat: number; lon: number };
   /** Luftraum für die Live-Karte (adsb.fi, Reserve adsb.lol). */
   airspace: {
     enabled: boolean;
@@ -260,6 +262,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       retryAfterFailureMs: num(env.FLIGHTS_RETRY_SECONDS, 300, problems, 'FLIGHTS_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.FLIGHTS_TIMEOUT_SECONDS, 10, problems, 'FLIGHTS_TIMEOUT_SECONDS', 1) * 1000,
     },
+    home: { lat: num(env.HOME_LAT, 50.9375, problems, 'HOME_LAT', -90), lon: num(env.HOME_LON, 6.9736, problems, 'HOME_LON', -180) },
     airspace: {
       enabled: bool(env.AIRSPACE_ENABLED, true),
       fiUrl: (env.ADSBFI_API_URL?.trim() || 'https://opendata.adsb.fi/api/v3').replace(/\/+$/, ''),
@@ -392,6 +395,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
     problems.push('OPENSKY_CLIENT_ID und OPENSKY_CLIENT_SECRET nur gemeinsam setzen');
   }
 
+  if (Boolean(env.HOME_LAT?.trim()) !== Boolean(env.HOME_LON?.trim())) problems.push('HOME_LAT und HOME_LON nur gemeinsam setzen');
+  if (config.home.lat > 90 || config.home.lon > 180) problems.push('HOME_LAT darf höchstens 90, HOME_LON höchstens 180 sein');
   if (problems.length) throw new ConfigError(problems);
   return config;
 }

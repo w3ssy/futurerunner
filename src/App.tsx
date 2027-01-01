@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, UnauthorizedError } from './api';
 import { Dashboard } from './components/Dashboard';
 import { Login } from './components/Login';
+import type { SessionInfo } from '../shared/types';
 
-type Phase = { kind: 'checking' } | { kind: 'anon'; notice: string | null } | { kind: 'authed'; expiresAt: string };
+type Phase = { kind: 'checking' } | { kind: 'anon'; notice: string | null } | { kind: 'authed'; session: SessionInfo };
 
 export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
@@ -11,7 +12,7 @@ export function App() {
   useEffect(() => {
     api
       .session()
-      .then((s) => setPhase({ kind: 'authed', expiresAt: s.expiresAt }))
+      .then((s) => setPhase({ kind: 'authed', session: s }))
       .catch((err) =>
         setPhase({ kind: 'anon', notice: err instanceof UnauthorizedError ? null : 'Server nicht erreichbar. Bitte später erneut versuchen.' }),
       );
@@ -28,7 +29,7 @@ export function App() {
     );
   }
   if (phase.kind === 'anon') {
-    return <Login notice={phase.notice} onSuccess={(s) => setPhase({ kind: 'authed', expiresAt: s.expiresAt })} />;
+    return <Login notice={phase.notice} onSuccess={(s) => setPhase({ kind: 'authed', session: s })} />;
   }
-  return <Dashboard expiresAt={phase.expiresAt} onExpired={onExpired} onLoggedOut={onLoggedOut} />;
+  return <Dashboard expiresAt={phase.session.expiresAt} home={phase.session.home} onExpired={onExpired} onLoggedOut={onLoggedOut} />;
 }

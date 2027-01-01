@@ -156,6 +156,8 @@ export interface StatsPayload {
 export interface SessionInfo {
   authenticated: true;
   expiresAt: string;
+  /** Zuhause auf der Lagekarte; nur mit Sitzung, damit es nicht im öffentlichen Bundle steht. */
+  home: { lat: number; lon: number };
 }
 
 /** Ein Beitrag von Hacker News im eigenen Format. */

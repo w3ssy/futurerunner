@@ -268,7 +268,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
         ...cookieOptions,
         maxAge: Math.floor(config.sessionTtlMs / 1000),
       });
-      const body: SessionInfo = { authenticated: true, expiresAt: new Date(session.expiresAt).toISOString() };
+      const body: SessionInfo = { authenticated: true, expiresAt: new Date(session.expiresAt).toISOString(), home: config.home };
       return body;
     },
   );
@@ -293,6 +293,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     priv.get('/api/session', async (req): Promise<SessionInfo> => ({
       authenticated: true,
       expiresAt: new Date(req.session!.expiresAt).toISOString(),
+      home: config.home,
     }));
 
     // Passwort ändern: aktuelles Passwort ist Pflicht (Schutz bei offen gelassener Sitzung),

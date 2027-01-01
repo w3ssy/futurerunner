@@ -14,13 +14,11 @@ import { drawRadar, RADAR_MAX_AGE_MS, RadarImages } from '../map/radar';
 import { drawNet, loadNetSites, NET_COLOR, netPoints, netTrouble, netVisible, networkName, type NetPoint, type NetSites } from '../map/internet';
 import type { PanelState } from '../panels';
 import { loadWorldMap, type WorldMap } from '../map/worldMap';
-import { centreOf, clampView, countryView, distanceKm, inBox, isOverview, moved, pan, toScreen, viewAround, visibleBox, worldView, worldX, worldY, zoomAt, type AltitudeBand, type Size, type View } from '../map/geo';
+import { centreOf, clampView, countryView, distanceKm, inBox, isOverview, moved, pan, toScreen, viewAround, visibleBox, worldView, worldX, worldY, zoomAt, type AltitudeBand, type LatLon, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
 import { RadarBar } from './RadarBar';
 import { PanelHead } from './ScenePanel';
 
-/** Köln-Deutz, derselbe Punkt wie beim Wetter. */
-const HOME = { lat: 50.9375, lon: 6.9736 };
 const SMALL_SPAN_KM = 90;
 const LARGE_SPAN_KM = 110;
 const SMALL_POLL = 30_000;
@@ -44,6 +42,8 @@ const SEEN_KEY = 'fr-map-seen';
 const RADAR_BAR_KEY = 'fr-map-radar-bar';
 
 interface Props {
+  /** Zuhause: Startpunkt, Markierung, Entfernungen und örtliche Warnungen. */
+  home: LatLon;
   panel: PanelState;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -51,7 +51,7 @@ interface Props {
 }
 
 /** Live-Karte im Stadtfenster: klein als Übersicht, groß zum Verschieben, Zoomen und Auswählen. */
-export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props) {
+export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: Props) {
   const { data, error } = usePolling(api.airspace, expanded ? LARGE_POLL : SMALL_POLL, onExpired, true);
 
   const { data: hazards, error: hazardError } = usePolling(api.hazards, HAZARD_POLL, onExpired);
@@ -206,14 +206,14 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     setRadarMinutes(0);
   }, [expanded, layers.radar]);
 
-  // Ausschnitt an die Größe anpassen; beim Wechsel klein ↔ groß neu auf Köln ausrichten
+  // Ausschnitt an die Größe anpassen; beim Wechsel klein ↔ groß neu auf Zuhause ausrichten
   useEffect(() => {
     const canvas = canvasRef.current!;
     let fitted = false;
     const fit = () => {
       size.current = { w: canvas.clientWidth, h: canvas.clientHeight };
       if (!size.current.w || !size.current.h) return;
-      if (!expanded || !fitted) view.current = viewAround(HOME, expanded ? LARGE_SPAN_KM : SMALL_SPAN_KM, size.current);
+      if (!expanded || !fitted) view.current = viewAround(home, expanded ? LARGE_SPAN_KM : SMALL_SPAN_KM, size.current);
       else if (view.current) view.current = clampView({ ...view.current, scale: Math.max(view.current.scale, worldView(size.current).scale) }, size.current);
       fitted = true;
       redraw.current = true;
@@ -222,7 +222,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [expanded]);
+  }, [expanded, home]);
 
   // Zeichnen: Grundkarte nur bei geändertem Ausschnitt, Flugzeuge laufend
   useEffect(() => {
@@ -269,7 +269,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
         baseParts = parts;
         for (const c of [canvas, base]) if (c.width !== pw || c.height !== ph) [c.width, c.height] = [pw, ph];
         baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        drawBase(baseCtx, cur.map, cur.expanded ? cur.world : null, v, size.current, HOME, !cur.expanded, cur.layers, () => {
+        drawBase(baseCtx, cur.map, cur.expanded ? cur.world : null, v, size.current, home, !cur.expanded, cur.layers, () => {
           if (cur.radarImage && cur.radarBounds) drawRadar(baseCtx, cur.radarImage, cur.radarBounds, v, size.current, !cur.expanded);
           if (cur.layers.warnings && cur.hazards)
             drawWarnings(baseCtx, cur.hazards.warnings.items.filter((w) => Date.parse(w.expires) > now), v, size.current, now);
@@ -281,7 +281,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // In der Übersicht steht nur der Umriss Deutschlands
       if (cur.expanded && isOverview(v)) return;
-      drawHome(ctx, v, size.current);
+      drawHome(ctx, home, v, size.current);
       if (cur.net.length) drawNet(ctx, cur.net, v, size.current, cur.selected);
       if (cur.layers.nina && cur.hazards) drawCivil(ctx, cur.hazards.nina.items, v, size.current, !cur.expanded, cur.selected);
       if (cur.hazards) drawPoints(ctx, cur.hazards, cur.layers, v, size.current, !cur.expanded, cur.selected);
@@ -289,7 +289,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [home]);
 
   // Groß: Der Rest des Stadtfensters liegt darunter und ist nicht bedienbar
   const wasExpanded = useRef(false);
@@ -330,7 +330,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   };
   const reset = () => {
     setFollowId(null);
-    change(() => viewAround(HOME, LARGE_SPAN_KM, size.current));
+    change(() => viewAround(home, LARGE_SPAN_KM, size.current));
   };
   /** Notfälle können außerhalb des Ausschnitts liegen: einmal hinspringen, ohne zu folgen. */
   const showAlert = (id: string) => {
@@ -470,8 +470,8 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
   // Unser Server antwortet nicht: Die angezeigten Warnungen können überholt sein
   const hazardProblem = hazardError && (layers.warnings || layers.nina) ? `Warnungen nicht aktuell · ${hazardError}` : null;
   const problem = mapError ? 'Karte konnte nicht geladen werden' : hazardProblem ?? flightProblem ?? (expanded && worldError ? 'Weltkarte konnte nicht geladen werden' : null);
-  const local = useMemo(() => (layers.warnings ? warningsAt(hazards, HOME) : []), [hazards, layers.warnings]);
-  const civilLocal = useMemo(() => (layers.nina ? civilNear(hazards, HOME) : []), [hazards, layers.nina]);
+  const local = useMemo(() => (layers.warnings ? warningsAt(hazards, home) : []), [hazards, home, layers.warnings]);
+  const civilLocal = useMemo(() => (layers.nina ? civilNear(hazards, home) : []), [hazards, home, layers.nina]);
   // Titelzeile: alles, was hier gilt, aus der Umgebung nur Gefahr. DWD-Stufe 1 kommt fast täglich vor und steht nur in der großen Karte
   const headlines = [
     ...civilLocal.filter((x) => x.km === 0 || x.w.level >= 3).map(({ w }) => ({ title: w.title, fresh: isNew(seen, 'nina', civilKey(w)) })),
@@ -486,11 +486,11 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     const ok = (s: HazardSource<unknown>) => s.fetchedAt !== null && !s.error;
     setSeen((s) =>
       updateSeen(s, {
-        dwd: ok(hazards.warnings) ? warningsAt(hazards, HOME).map(weatherKey) : null,
-        nina: ok(hazards.nina) ? civilNear(hazards, HOME).map((x) => civilKey(x.w)) : null,
+        dwd: ok(hazards.warnings) ? warningsAt(hazards, home).map(weatherKey) : null,
+        nina: ok(hazards.nina) ? civilNear(hazards, home).map((x) => civilKey(x.w)) : null,
       }),
     );
-  }, [hazards]);
+  }, [hazards, home]);
   useEffect(() => {
     try {
       localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
@@ -600,7 +600,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
               <button type="button" className="lmap-btn" aria-label="Verkleinern" onClick={() => zoom(1 / 1.5)}>
                 −
               </button>
-              <button type="button" className="lmap-btn" aria-label="Auf Köln zentrieren" title="Auf Köln zentrieren" onClick={reset}>
+              <button type="button" className="lmap-btn" aria-label="Auf Zuhause zentrieren" title="Auf Zuhause zentrieren" onClick={reset}>
                 ⌖
               </button>
               <button type="button" className="lmap-btn lmap-btn--text" aria-label="Ganz Deutschland zeigen" title="Ganz Deutschland zeigen" onClick={showCountry}>
@@ -650,15 +650,15 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                 ))}
               </p>
             ) : null}
-            {chosen ? <Details a={chosen.a} lost={lostId !== null} km={distanceKm(HOME, chosen)} followed={followed !== null} onFollow={() => setFollowId(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
-            {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
-            {netPoint ? <NetDetails point={netPoint} onClose={() => setSelected(null)} /> : null}
+            {chosen ? <Details a={chosen.a} lost={lostId !== null} km={distanceKm(home, chosen)} followed={followed !== null} onFollow={() => setFollowId(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
+            {point ? <PointDetails home={home} point={point} onClose={() => setSelected(null)} /> : null}
+            {netPoint ? <NetDetails home={home} point={netPoint} onClose={() => setSelected(null)} /> : null}
             {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
             {overview ? <p className="lmap-dim">Näher heranzoomen, um Flugzeuge und Warnungen zu sehen.</p> : null}
             {!overview && (layers.warnings || layers.nina) ? (
               <WarningsInView hazards={hazards} error={hazardError} layers={layers} weather={weatherHere} civil={civilHere} covered={inGermany} fresh={fresh} selected={selected} onSelect={setSelected} />
             ) : null}
-            {trouble.messages.length && box && inBox(HOME, box) ? (
+            {trouble.messages.length && box && inBox(home, box) ? (
               <div className="lmap-net" role="status">
                 <h3 className="lmap-sub">Internet</h3>
                 {trouble.messages.map((m) => (
@@ -784,7 +784,7 @@ interface WarningsInViewProps {
   civil: InView<CivilWarning>[];
   /** Ein Teil Deutschlands ist im Bild. */
   covered: boolean;
-  /** Kennungen, die seit dem letzten Ansehen neu sind (nur Köln). */
+  /** Kennungen, die seit dem letzten Ansehen neu sind (nur zu Hause). */
   fresh: Set<string>;
   selected: string | null;
   onSelect: (id: string | null) => void;
@@ -873,7 +873,7 @@ function CivilDetails({ w, onClose }: { w: CivilWarning; onClose: () => void }) 
   );
 }
 
-function PointDetails({ point, onClose }: { point: HazardPoint; onClose: () => void }) {
+function PointDetails({ home, point, onClose }: { home: LatLon; point: HazardPoint; onClose: () => void }) {
   const { kind, item } = point;
   const rows: [string, string][] =
     kind === 'quake'
@@ -893,7 +893,7 @@ function PointDetails({ point, onClose }: { point: HazardPoint; onClose: () => v
       </button>
       <h3 className="lmap-detail-name">{kind === 'quake' ? `Beben ${mag(item.magnitude)}` : item.name}</h3>
       <dl>
-        {[...rows, ['Bis Köln', `${distanceKm(HOME, item).toFixed(0)} km`]].map(([k, v]) => (
+        {[...rows, ['Bis Zuhause', `${distanceKm(home, item).toFixed(0)} km`]].map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
@@ -904,7 +904,7 @@ function PointDetails({ point, onClose }: { point: HazardPoint; onClose: () => v
   );
 }
 
-function NetDetails({ point, onClose }: { point: NetPoint; onClose: () => void }) {
+function NetDetails({ home, point, onClose }: { home: LatLon; point: NetPoint; onClose: () => void }) {
   const { kind, item } = point;
   const title = kind === 'probe' ? networkName(item) : (item.name ?? item.operator ?? (kind === 'dataCenter' ? 'Rechenzentrum' : 'Vermittlungsstelle'));
   const label = kind === 'probe' ? (item.anchor ? 'Messpunkt, fest betrieben' : 'Messpunkt') : kind === 'dataCenter' ? 'Rechenzentrum' : 'Vermittlungsstelle';
@@ -927,7 +927,7 @@ function NetDetails({ point, onClose }: { point: NetPoint; onClose: () => void }
       <h3 className="lmap-detail-name lmap-detail-name--text">{title}</h3>
       <p className="lmap-dim">{label}{kind === 'probe' ? ' · Standort auf etwa 1 km genau' : ''}</p>
       <dl>
-        {[...rows, ['Bis Köln', `${distanceKm(HOME, item).toFixed(0)} km`]].map(([k, v]) => (
+        {[...rows, ['Bis Zuhause', `${distanceKm(home, item).toFixed(0)} km`]].map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
@@ -990,7 +990,7 @@ function Details({ a, lost, km, followed, onFollow, onClose }: { a: Aircraft; lo
           </dd>
         </div>
         <div>
-          <dt>Bis Köln</dt>
+          <dt>Bis Zuhause</dt>
           <dd>{km.toFixed(0)} km</dd>
         </div>
       </dl>
@@ -1036,8 +1036,8 @@ function Photo({ id, registration }: { id: string; registration: string }) {
   );
 }
 
-function drawHome(ctx: CanvasRenderingContext2D, v: View, size: Size) {
-  const [x, y] = toScreen(HOME, v, size);
+function drawHome(ctx: CanvasRenderingContext2D, home: LatLon, v: View, size: Size) {
+  const [x, y] = toScreen(home, v, size);
   ctx.strokeStyle = '#ff9a2e';
   ctx.lineWidth = 1.5;
   ctx.beginPath();

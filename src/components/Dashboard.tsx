@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { usePolling, useNow } from '../hooks';
+import type { SessionInfo } from '../../shared/types';
 import { usePanels } from '../panels';
 import { useArrange } from '../useArrange';
 import { berlinToday, formatTime } from '../format';
@@ -21,6 +22,7 @@ import markImg from '../assets/design/futurerunner-mark.svg';
 
 interface Props {
   expiresAt: string;
+  home: SessionInfo['home'];
   onExpired: () => void;
   onLoggedOut: () => void;
 }
@@ -40,7 +42,7 @@ const CONTROL_INTERVAL = 5 * 60_000;
 /** Flugzeuge für die 3D-Szene; der Server holt nur im eigenen Takt (ohne Konto alle 4 min). */
 const FLIGHTS_INTERVAL = 60_000;
 
-export function Dashboard({ expiresAt, onExpired, onLoggedOut }: Props) {
+export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
   const now = useNow(1000);
   const weather = usePolling(api.weather, WEATHER_INTERVAL, onExpired);
   const news = usePolling(api.news, NEWS_INTERVAL, onExpired);
@@ -190,7 +192,7 @@ export function Dashboard({ expiresAt, onExpired, onLoggedOut }: Props) {
             </button>
           ) : null}
           <div className="arrange-ghost" aria-hidden="true" hidden />
-          <LiveMap panel={panel('map')} expanded={mapExpanded} onExpandedChange={setMapExpanded} onExpired={onExpired} />
+          <LiveMap home={home} panel={panel('map')} expanded={mapExpanded} onExpandedChange={setMapExpanded} onExpired={onExpired} />
           {/* Untere Zone: links Köln-Ticker über der Vorschau, rechts das Control Center (je 50 %) */}
           <div ref={baseRef} className="viewport-base">
             <div className="base-feeds">
