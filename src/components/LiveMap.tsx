@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { Aircraft, AircraftKind, AircraftPhoto, CivilWarning, HazardsPayload, HazardSource, WeatherWarning } from '../../shared/types';
+import type { Aircraft, AircraftPhoto, CivilWarning, HazardsPayload, HazardSource, WeatherWarning } from '../../shared/types';
 import { api } from '../api';
 import { compass, count, formatTime, relativeAge } from '../format';
 import { usePolling } from '../hooks';
 import { aircraftName, BAND_COLOR, BAND_LABEL, EMERGENCY_LABEL, Tracks, typeName } from '../map/aircraft';
 import { drawBase, loadBaseMap, type BaseMap } from '../map/baseMap';
-import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarnings, hazardPoints, hitCivil, hitPoint, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
+import { CIVIL_COLOR, CIVIL_LABEL, dose, drawCivil, drawPoints, drawWarningMarks, drawWarnings, hazardPoints, hitCivil, hitPoint, hitWarning, mag, WARNING_COLOR, WARNING_LABEL, type HazardPoint } from '../map/hazards';
 import { Follower } from '../map/follow';
-import { HELICOPTER_ICON, iconPath, KIND_COLOR, KIND_LABEL, KINDS } from '../map/kinds';
-import { civilNear, inViewFrom, LAYERS, nearestIn, parseLayers, RADIATION_USUAL_MAX, touches, warningsAt, type InView, type LayerId, type Layers } from '../map/layers';
+import { HELICOPTER_ICON, KIND_COLOR, KIND_LABEL, KINDS } from '../map/kinds';
+import { civilNear, covers, inViewFrom, LAYERS, nearestIn, parseLayers, RADIATION_USUAL_MAX, touches, warningsAt, type InView, type LayerId, type Layers } from '../map/layers';
 import { civilKey, isNew, markSeen, parseSeen, updateSeen, weatherKey, type Seen } from '../map/seen';
 import { drawRadar, RADAR_MAX_AGE_MS, RadarImages } from '../map/radar';
 import { drawNet, loadNetSites, NET_COLOR, netPoints, netTrouble, netVisible, networkName, type NetPoint, type NetSites } from '../map/internet';
+import { civilKind, weatherKind } from '../map/warningKinds';
 import type { PanelState } from '../panels';
 import { loadWorldMap, type WorldMap } from '../map/worldMap';
-import { centreOf, clampView, countryView, distanceKm, inBox, isOverview, moved, pan, toScreen, viewAround, visibleBox, worldView, worldX, worldY, zoomAt, type AltitudeBand, type LatLon, type Size, type View } from '../map/geo';
+import { centreOf, clampView, countryView, distanceKm, inBox, isOverview, latOf, moved, pan, toScreen, viewAround, visibleBox, worldView, worldX, worldY, zoomAt, type AltitudeBand, type LatLon, type Size, type View } from '../map/geo';
 import { WarningIcon } from './Icons';
+import { away, KindIcon, NewBadge, period, SourceStatus, span, WarningSymbol } from './mapBits';
+import { MapBoard } from './MapBoard';
 import { RadarBar } from './RadarBar';
 import { PanelHead } from './ScenePanel';
 
@@ -139,10 +142,13 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
   useEffect(() => {
     setFollowId((id) => (id === selected ? id : null));
   }, [selected]);
+  /** Übersicht mit allen Angaben liegt über der Karte. */
+  const [boardOpen, setBoardOpen] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
+  const boardRef = useRef<HTMLButtonElement>(null);
   const tracks = useRef(new Tracks());
   const view = useRef<View | null>(null);
   const size = useRef<Size>({ w: 0, h: 0 });
@@ -181,7 +187,9 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     follower.current.stop();
   }, [followed]);
   useEffect(() => {
-    if (!expanded) setFollowId(null);
+    if (expanded) return;
+    setFollowId(null);
+    setBoardOpen(false);
   }, [expanded]);
 
   // Radar: gezeigtes Bild holen, beim Abspielen die nächsten vorab
@@ -263,7 +271,7 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
       }
       // Minute im Schlüssel: Angekündigte Warnungen werden gültig, abgelaufene verschwinden
       const key = [v.x, v.y, v.scale, pw, ph, cur.expanded, document.fonts.status, Math.floor(now / 60_000)].join();
-      const parts = [cur.map, cur.world, cur.layers, cur.hazards, cur.radarImage];
+      const parts = [cur.map, cur.world, cur.layers, cur.hazards, cur.radarImage, cur.selected];
       if (key !== baseKey || parts.some((p, i) => p !== baseParts[i])) {
         baseKey = key;
         baseParts = parts;
@@ -271,8 +279,8 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
         baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         drawBase(baseCtx, cur.map, cur.expanded ? cur.world : null, v, size.current, home, !cur.expanded, cur.layers, () => {
           if (cur.radarImage && cur.radarBounds) drawRadar(baseCtx, cur.radarImage, cur.radarBounds, v, size.current, !cur.expanded);
-          if (cur.layers.warnings && cur.hazards)
-            drawWarnings(baseCtx, cur.hazards.warnings.items.filter((w) => Date.parse(w.expires) > now), v, size.current, now);
+          if (!cur.layers.warnings || !cur.hazards) return;
+          drawWarnings(baseCtx, cur.hazards.warnings.items, v, size.current, now, cur.selected);
         });
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -283,6 +291,8 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
       if (cur.expanded && isOverview(v)) return;
       drawHome(ctx, home, v, size.current);
       if (cur.net.length) drawNet(ctx, cur.net, v, size.current, cur.selected);
+      // Im kleinen Feld wäre dafür kein Platz
+      if (cur.expanded && cur.layers.warnings && cur.hazards) drawWarningMarks(ctx, cur.hazards.warnings.items, v, size.current, now, cur.selected);
       if (cur.layers.nina && cur.hazards) drawCivil(ctx, cur.hazards.nina.items, v, size.current, !cur.expanded, cur.selected);
       if (cur.hazards) drawPoints(ctx, cur.hazards, cur.layers, v, size.current, !cur.expanded, cur.selected);
       if (cur.layers.flights) tracks.current.draw(ctx, v, size.current, now, cur.selected, !cur.expanded);
@@ -365,6 +375,9 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
   const points = useMemo(() => hazardPoints(hazards, layers), [hazards, layers]);
   const civil = layers.nina ? hazards?.nina.items ?? [] : [];
   const civilChosen = civil.find((w) => w.id === selected) ?? null;
+  const weatherChosen = (layers.warnings && hazards?.warnings.items.find((w) => w.id === selected)) || null;
+  /** Zuletzt angeklickte Stelle, für „Hier auch gemeldet“. */
+  const [clicked, setClicked] = useState<LatLon | null>(null);
   const point = points.find((p) => p.item.id === selected) ?? null;
   const netPoint = net.find((p) => p.item.id === selected) ?? null;
 
@@ -402,16 +415,32 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
     const reach = e.pointerType === 'touch' ? 28 : 18;
     const flight = layers.flights ? tracks.current.hit(px, py, view.current, size.current, Date.now(), reach) : null;
     if (flight) return setSelected(flight);
+    setClicked({ lat: latOf(view.current.y + (py - size.current.h / 2) / view.current.scale), lon: (view.current.x + (px - size.current.w / 2) / view.current.scale) * 360 - 180 });
     setSelected(
-      hitPoint([...points, ...netVisible(net, view.current)], px, py, view.current, size.current, reach) ?? hitCivil(civil, px, py, view.current, size.current, reach),
+      hitPoint([...points, ...netVisible(net, view.current)], px, py, view.current, size.current, reach) ??
+        hitCivil(civil, px, py, view.current, size.current, reach) ??
+        (layers.warnings && hazards ? hitWarning(hazards.warnings.items, null, px, py, view.current, size.current, Date.now()) : null),
     );
   }
+
+  const overview = expanded && focus !== null && isOverview(focus.view);
+  const board = expanded && boardOpen && !overview && focus !== null;
+  // Die Bedienelemente der Karte verschwinden mit dem Öffnen, der Umschalter bleibt
+  useEffect(() => {
+    if (expanded) boardRef.current?.focus({ preventScroll: true });
+  }, [board]);
 
   // Am Dokument, weil der Fokus nach „Auswahl aufheben“ auf <body> fällt; andere Bereiche behalten ihre Tasten
   const onKeyDown = useRef<(e: KeyboardEvent) => void>(() => {});
   onKeyDown.current = (e) => {
     if (e.target !== document.body && !rootRef.current?.contains(e.target as Node)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Die Karte ist verdeckt: Pfeiltasten scrollen die Übersicht
+    if (board) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      return setBoardOpen(false);
+    }
     // Zeitleiste des Radars behält ihre Pfeiltasten
     if (e.target instanceof HTMLInputElement && e.key !== 'Escape') return;
     const step = 80;
@@ -438,7 +467,6 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
 
   const centre = useMemo(() => focus && centreOf(focus.view), [focus]);
   const box = useMemo(() => focus && visibleBox(focus.view, focus.size), [focus]);
-  const overview = expanded && focus !== null && isOverview(focus.view);
   const flying = useMemo(() => {
     const now = Date.now();
     return (data?.aircraft ?? []).map((a) => ({ a, ...moved(a, now) }));
@@ -544,6 +572,11 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
               <span className="lmap-dim">{overview ? '' : ' im Bild'} · Stand {formatTime(data.fetchedAt)}</span>
             </p>
           ) : null}
+          {overview ? null : (
+            <button ref={boardRef} type="button" className="lmap-btn lmap-board-toggle" aria-expanded={board} onClick={() => setBoardOpen(!board)}>
+              {board ? 'Zur Karte' : 'Alle Angaben'}
+            </button>
+          )}
           <button ref={closeRef} type="button" className="lmap-btn lmap-close" onClick={() => onExpandedChange(false)}>
             Schließen
           </button>
@@ -590,10 +623,36 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
         {expanded ? null : <p className="lmap-credit">© OpenStreetMap · {data?.source ?? 'adsb.fi'} · DWD · BBK</p>}
       </div>
 
-      {expanded ? (
+      {board && centre && box ? (
+        <MapBoard
+          centre={centre}
+          box={box}
+          layers={layers}
+          hazards={hazards}
+          hazardError={hazardError}
+          covered={inGermany}
+          fresh={fresh}
+          flights={data ? list : null}
+          flightsAt={data?.fetchedAt ?? null}
+          flightProblem={flightProblem}
+          alerts={alerts.map((x) => x.a)}
+          internet={layers.internet ? trouble.messages : null}
+          internetProblem={internetError ?? internet?.probes.error ?? internet?.region.error ?? null}
+          internetAt={internet?.probes.fetchedAt ?? null}
+          onShow={(id) => {
+            setSelected(id);
+            setBoardOpen(false);
+          }}
+          onShowAlert={(id) => {
+            showAlert(id);
+            setBoardOpen(false);
+          }}
+        />
+      ) : null}
+      {expanded && !board ? (
         <>
           <div className="lmap-left">
-            <div className="lmap-zoom" role="group" aria-label="Kartenausschnitt">
+            <div className="lmap-zoom" role="group" aria-label="Ausschnitt und Ebenen">
               <button type="button" className="lmap-btn" aria-label="Vergrößern" onClick={() => zoom(1.5)}>
                 +
               </button>
@@ -611,34 +670,40 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
                   <path d="M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M2 8h12M8 2c-3.4 3.4-3.4 8.6 0 12M8 2c3.4 3.4 3.4 8.6 0 12" fill="none" stroke="currentColor" strokeWidth="1.2" />
                 </svg>
               </button>
-            </div>
-            <details className="lmap-box lmap-layers">
-              <summary className="lmap-sub">Ebenen</summary>
-              {(['live', 'base'] as const).map((group) => (
-                <ul key={group} className="lmap-list">
-                  {LAYERS.filter((l) => l.group === group).map((l) => {
-                    const info = layerInfo(l.id);
-                    return (
-                      <li key={l.id}>
-                        <button type="button" role="switch" aria-checked={layers[l.id]} className="lmap-layer" onClick={() => toggleLayer(l.id)}>
-                          <span className="lmap-switch" aria-hidden="true" />
-                          <span>
-                            {l.label}
-                            {l.source ? (
-                              <span className="lmap-dim lmap-src">
-                                {l.source}
-                                {info?.at && layers[l.id] ? ` · Stand ${formatTime(info.at)}` : ''}
+              <details className="lmap-layers">
+                <summary className="lmap-btn" aria-label="Ebenen" title="Ebenen">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M8 2 14 5.2 8 8.4 2 5.2ZM2 8.1l6 3.2 6-3.2M2 11l6 3.2 6-3.2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                  </svg>
+                </summary>
+                <div className="lmap-box lmap-layers-panel">
+                  {(['live', 'base'] as const).map((group) => (
+                    <ul key={group} className="lmap-list">
+                      {LAYERS.filter((l) => l.group === group).map((l) => {
+                        const info = layerInfo(l.id);
+                        return (
+                          <li key={l.id}>
+                            <button type="button" role="switch" aria-checked={layers[l.id]} className="lmap-layer" onClick={() => toggleLayer(l.id)}>
+                              <span className="lmap-switch" aria-hidden="true" />
+                              <span>
+                                {l.label}
+                                {l.source ? (
+                                  <span className="lmap-dim lmap-src">
+                                    {l.source}
+                                    {info?.at && layers[l.id] ? ` · Stand ${formatTime(info.at)}` : ''}
+                                  </span>
+                                ) : null}
                               </span>
-                            ) : null}
-                          </span>
-                          {info && layers[l.id] ? <span className={info.failed ? 'spanel-warn' : 'lmap-dim'}>{info.text}</span> : null}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ))}
-            </details>
+                              {info && layers[l.id] ? <span className={info.failed ? 'spanel-warn' : 'lmap-dim'}>{info.text}</span> : null}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ))}
+                </div>
+              </details>
+            </div>
           </div>
           <div className="lmap-box lmap-side">
             {alerts.length ? (
@@ -653,10 +718,19 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
             {chosen ? <Details a={chosen.a} lost={lostId !== null} km={distanceKm(home, chosen)} followed={followed !== null} onFollow={() => setFollowId(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
             {point ? <PointDetails home={home} point={point} onClose={() => setSelected(null)} /> : null}
             {netPoint ? <NetDetails home={home} point={netPoint} onClose={() => setSelected(null)} /> : null}
+            {weatherChosen ? (
+              <WeatherDetails
+                w={weatherChosen}
+                // Aus der Liste gewählt: Die zuletzt angeklickte Stelle hat damit nichts zu tun
+                others={clicked && covers(weatherChosen, clicked) ? warningsAt(hazards, clicked).filter((w) => w.id !== weatherChosen.id) : []}
+                onSelect={setSelected}
+                onClose={() => setSelected(null)}
+              />
+            ) : null}
             {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
             {overview ? <p className="lmap-dim">Näher heranzoomen, um Flugzeuge und Warnungen zu sehen.</p> : null}
             {!overview && (layers.warnings || layers.nina) ? (
-              <WarningsInView hazards={hazards} error={hazardError} layers={layers} weather={weatherHere} civil={civilHere} covered={inGermany} fresh={fresh} selected={selected} onSelect={setSelected} />
+              <WarningsInView hazards={hazards} error={hazardError} layers={layers} weather={weatherHere} civil={civilHere} covered={inGermany} fresh={fresh} selected={selected} onSelect={setSelected} onMore={() => setBoardOpen(true)} />
             ) : null}
             {trouble.messages.length && box && inBox(home, box) ? (
               <div className="lmap-net" role="status">
@@ -762,19 +836,15 @@ export function LiveMap({ home, panel, expanded, onExpandedChange, onExpired }: 
   );
 }
 
-const span = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', minute: '2-digit' });
-const day = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
-
-const period = (from: string, to: string | null) =>
-  to ? `${span.format(new Date(from))} bis ${span.format(new Date(to))}` : `seit ${day.format(new Date(from))}, bis auf Weiteres`;
-
-const NewBadge = () => <span className="lmap-new">Neu</span>;
-
 /** Liste kürzen; was fehlt, steht als Zahl darunter. */
-const MoreInView = ({ n }: { n: number }) => (n > 0 ? <p className="lmap-dim">und {count(n)} weitere im Ausschnitt</p> : null);
+const MoreInView = ({ n, onClick }: { n: number; onClick: () => void }) =>
+  n > 0 ? (
+    <button type="button" className="lmap-more" onClick={onClick}>
+      und {count(n)} weitere im Ausschnitt
+    </button>
+  ) : null;
 /** Was in der Kartenmitte gilt, steht immer da, aus der Umgebung nur das Wichtigste. */
 const shortened = <T,>(list: InView<T>[]) => list.slice(0, Math.max(WARNINGS_LENGTH, list.filter((x) => !x.km).length));
-const away = (km: number) => (km ? ` · ${km < 1 ? 'unter 1' : count(Math.round(km))} km entfernt` : '');
 
 interface WarningsInViewProps {
   hazards: HazardsPayload | null;
@@ -788,17 +858,13 @@ interface WarningsInViewProps {
   fresh: Set<string>;
   selected: string | null;
   onSelect: (id: string | null) => void;
+  /** Übersicht mit allen Angaben öffnen. */
+  onMore: () => void;
 }
 
 /** Warnungen im sichtbaren Ausschnitt. „Keine“ nur, wenn die Quelle wirklich geantwortet hat und dort zuständig ist. */
-function WarningsInView({ hazards, error, layers, weather, civil, covered, fresh, selected, onSelect }: WarningsInViewProps) {
+function WarningsInView({ hazards, error, layers, weather, civil, covered, fresh, selected, onSelect, onMore }: WarningsInViewProps) {
   if (!covered) return <p className="lmap-dim">Hier gibt es keine Warnungen: Die Quellen decken nur Deutschland ab.</p>;
-  const status = (source: HazardSource<unknown> | undefined, empty: boolean, none: string) => {
-    const reason = source?.error;
-    if (reason) return <p className="spanel-warn">{reason}{source?.fetchedAt ? ` · Stand ${formatTime(source.fetchedAt)}` : ''}</p>;
-    if (!source?.fetchedAt) return <p className="lmap-dim">wird geladen …</p>;
-    return empty ? <p className="lmap-dim">{none} · Stand {formatTime(source.fetchedAt)}</p> : null;
-  };
   return (
     <div className="lmap-warnings">
       <h3 className="lmap-sub">Warnungen im Ausschnitt</h3>
@@ -806,7 +872,7 @@ function WarningsInView({ hazards, error, layers, weather, civil, covered, fresh
         {shortened(civil).map(({ w, km, more }) => (
           <li key={w.id} className="lmap-warning" style={{ borderColor: CIVIL_COLOR[w.level] }}>
             <button type="button" className="lmap-warning-btn" aria-pressed={w.id === selected} onClick={() => onSelect(w.id === selected ? null : w.id)}>
-              {fresh.has(w.id) ? <NewBadge /> : null} <strong>{w.title}</strong>
+              <WarningSymbol kind={civilKind(w.title)} color={CIVIL_COLOR[w.level]} active /> {fresh.has(w.id) ? <NewBadge /> : null} <strong>{w.title}</strong>
               <br />
               <span className="lmap-dim">
                 NINA · {CIVIL_LABEL[w.level]}
@@ -817,26 +883,65 @@ function WarningsInView({ hazards, error, layers, weather, civil, covered, fresh
           </li>
         ))}
       </ul>
-      <MoreInView n={civil.length - shortened(civil).length} />
+      <MoreInView n={civil.length - shortened(civil).length} onClick={onMore} />
       <ul className="lmap-list">
         {shortened(weather).map(({ w, km, more }) => (
           <li key={w.id} className="lmap-warning" style={{ borderColor: WARNING_COLOR[w.level] }} title={w.description}>
-            {fresh.has(w.id) ? <NewBadge /> : null} <strong>{w.event}</strong>{' '}
-            <span className="lmap-dim">
-              {WARNING_LABEL[w.level]}
-              {away(km)}
-            </span>
-            <br />
-            {period(w.onset, w.expires)}
-            {more ? <span className="lmap-dim"> · {count(more)} weitere</span> : null}
+            <button type="button" className="lmap-warning-btn" aria-pressed={w.id === selected} onClick={() => onSelect(w.id === selected ? null : w.id)}>
+              <WarningSymbol kind={weatherKind(w.event)} color={WARNING_COLOR[w.level]} active={Date.parse(w.onset) <= Date.now()} /> {fresh.has(w.id) ? <NewBadge /> : null} <strong>{w.event}</strong>{' '}
+              <span className="lmap-dim">
+                {WARNING_LABEL[w.level]}
+                {away(km)}
+              </span>
+              <br />
+              {period(w.onset, w.expires)}
+              {more ? <span className="lmap-dim"> · {count(more)} weitere</span> : null}
+            </button>
           </li>
         ))}
       </ul>
-      <MoreInView n={weather.length - shortened(weather).length} />
+      <MoreInView n={weather.length - shortened(weather).length} onClick={onMore} />
       {/* Erreicht der Browser unseren Server nicht, ist auch „Keine Warnung“ nicht mehr sicher */}
       {error ? <p className="spanel-warn">{error}</p> : null}
-      {layers.nina && !error ? status(hazards?.nina, !civil.length, 'Keine NINA-Warnung') : null}
-      {layers.warnings && !error ? status(hazards?.warnings, !weather.length, 'Keine Unwetterwarnung') : null}
+      {layers.nina && !error ? <SourceStatus source={hazards?.nina} empty={!civil.length} none="Keine NINA-Warnung" /> : null}
+      {layers.warnings && !error ? <SourceStatus source={hazards?.warnings} empty={!weather.length} none="Keine Unwetterwarnung" /> : null}
+    </div>
+  );
+}
+
+function WeatherDetails({ w, others, onSelect, onClose }: { w: WeatherWarning; others: WeatherWarning[]; onSelect: (id: string) => void; onClose: () => void }) {
+  return (
+    <div className="lmap-detail">
+      <button type="button" className="lmap-btn lmap-detail-close" aria-label="Auswahl aufheben" onClick={onClose}>
+        ×
+      </button>
+      <h3 className="lmap-detail-name lmap-detail-name--text">{w.event}</h3>
+      <p>
+        <strong style={{ color: WARNING_COLOR[w.level] }}>{WARNING_LABEL[w.level]}</strong> <span className="lmap-dim">{period(w.onset, w.expires)}</span>
+      </p>
+      <p className="lmap-dim">Deutscher Wetterdienst · {Date.parse(w.onset) <= Date.now() ? 'gilt jetzt' : 'angekündigt'}</p>
+      {w.description ? (
+        <>
+          <h4 className="lmap-sub">Meldung</h4>
+          <p className="lmap-text">{w.description}</p>
+        </>
+      ) : null}
+      {others.length ? (
+        <>
+          <h4 className="lmap-sub">Hier auch gemeldet</h4>
+          <ul className="lmap-list">
+            {others.map((o) => (
+              <li key={o.id} className="lmap-warning" style={{ borderColor: WARNING_COLOR[o.level] }}>
+                <button type="button" className="lmap-warning-btn" onClick={() => onSelect(o.id)}>
+                  <WarningSymbol kind={weatherKind(o.event)} color={WARNING_COLOR[o.level]} active={Date.parse(o.onset) <= Date.now()} /> <strong>{o.event}</strong>
+                  <br />
+                  <span className="lmap-dim">{period(o.onset, o.expires)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -935,16 +1040,6 @@ function NetDetails({ home, point, onClose }: { home: LatLon; point: NetPoint; o
         ))}
       </dl>
     </div>
-  );
-}
-
-/** Zeichen für Polizei, Rettung, Militär usw.; mit title auch für Screenreader. */
-function KindIcon({ kind, helicopter = false, title = false }: { kind: AircraftKind; helicopter?: boolean; title?: boolean }) {
-  return (
-    <svg className="lmap-kind" viewBox="0 0 12 12" {...(title ? { role: 'img' } : { 'aria-hidden': true })}>
-      {title ? <title>{helicopter ? `${KIND_LABEL[kind]}, Hubschrauber` : KIND_LABEL[kind]}</title> : null}
-      <path d={iconPath(kind, helicopter)} fill={KIND_COLOR[kind]} fillRule="evenodd" />
-    </svg>
   );
 }
 

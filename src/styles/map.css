@@ -78,6 +78,7 @@
   color: var(--scene-ink-faint);
 }
 .lmap-close {
+  flex: none;
   margin-left: auto;
 }
 
@@ -173,17 +174,26 @@
 .lmap-side > * + * {
   margin-top: 0.75rem;
 }
-.lmap-layers {
-  width: 16rem;
-}
 .lmap-layers summary {
-  cursor: pointer;
+  display: grid;
+  align-content: center;
+  list-style: none;
 }
-.lmap-layers:not([open]) {
-  width: auto;
+.lmap-layers summary::-webkit-details-marker {
+  display: none;
 }
-.lmap-layers:not([open]) summary {
-  margin: 0;
+.lmap-layers[open] summary {
+  border-color: #ff9a2e;
+  color: #ffab55;
+}
+/* neben der Knopfleiste, oben bündig mit ihr */
+.lmap-layers-panel {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: calc(100% + 0.5rem);
+  width: 16rem;
+  background: rgba(6, 12, 17, 0.96);
 }
 .lmap-layers ul + ul {
   margin-top: 0.35rem;
@@ -570,6 +580,11 @@
   height: 0.75rem;
   vertical-align: -0.08em;
 }
+.lmap-symbol {
+  width: 1.3rem;
+  height: 1.3rem;
+  vertical-align: -0.3em;
+}
 .lmap-credit {
   position: absolute;
   left: 0.5rem;
@@ -590,6 +605,102 @@
   color: inherit;
 }
 
+.lmap-more {
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: #ffab55;
+  cursor: pointer;
+}
+.lmap-more:hover {
+  text-decoration: underline;
+}
+
+/* Übersicht: alle Angaben in Spalten über der Karte, jede scrollt für sich */
+.lmap-board-toggle {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.lmap-board-toggle + .lmap-close {
+  margin-left: 0;
+}
+.lmap-board {
+  position: absolute;
+  inset: 3.7rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: stretch;
+  gap: 1rem;
+  padding: 0.75rem 1rem 1rem;
+  overflow-y: auto;
+  background: rgba(5, 11, 15, 0.94);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(244, 236, 219, 0.35) transparent;
+  animation: lmap-in 0.25s var(--ease);
+}
+.lmap-board-alert {
+  flex: 0 0 100%;
+}
+.lmap-board-col {
+  flex: 1 1 17rem;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0 0.75rem 0.75rem;
+  border: 1px solid rgba(160, 190, 205, 0.24);
+  border-radius: 6px;
+  background: rgba(6, 12, 17, 0.88);
+}
+.lmap-board-alert ~ .lmap-board-col {
+  height: calc(100% - 4rem);
+}
+.lmap-board-group + .lmap-board-group {
+  margin-top: 1rem;
+}
+.lmap-board-title {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 -0.75rem 0.5rem;
+  padding: 0.6rem 0.75rem 0.4rem;
+  border-bottom: 1px solid rgba(244, 236, 219, 0.18);
+  background: #081016;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.lmap-board-n {
+  color: #ffab55;
+  font-variant-numeric: tabular-nums;
+}
+.lmap-board-at {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.lmap-board .lmap-warning + .lmap-warning {
+  margin-top: 0.9rem;
+}
+.lmap-board h4 {
+  margin-top: 0.5rem;
+}
+.lmap-row--board {
+  grid-template-columns: 1fr 3rem 4.5rem 3.75rem;
+}
+.lmap-row--point {
+  grid-template-columns: 2.25rem 1fr 3.75rem;
+}
+.lmap-row--station {
+  grid-template-columns: 1fr auto;
+}
+
 /* Schmal: Feld über die volle Breite, groß mit den Angaben am unteren Rand */
 @media (max-width: 780px) {
   .lmap.spanel {
@@ -607,11 +718,26 @@
   .lmap-head .spanel-title {
     font-size: 0.8rem;
   }
+  .lmap-head {
+    gap: var(--s-2);
+  }
+  /* Untereinander, die Übersicht scrollt als Ganzes */
+  .lmap-board {
+    flex-wrap: nowrap;
+    flex-direction: column;
+  }
+  .lmap-board-alert,
+  .lmap-board-col,
+  .lmap-board-alert ~ .lmap-board-col {
+    flex: none;
+    height: auto;
+    overflow: visible;
+  }
   .lmap-count .lmap-dim {
     display: none;
   }
-  .lmap-layers {
-    position: relative;
+  /* aufgeklappte Ebenen über den Angaben am unteren Rand */
+  .lmap-left {
     z-index: 1;
   }
   /* Mit Auswahl nur die Einzelheiten zeigen, damit von der Karte genug bleibt */
@@ -664,8 +790,15 @@
     gap: 0 0.7rem;
   }
 }
+/* Neben den beiden Knöpfen ist kein Platz mehr */
+@media (max-width: 480px) {
+  .lmap-head .lmap-count {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .lmap[data-expanded='true'] {
+  .lmap[data-expanded='true'],
+  .lmap-board {
     animation: none;
   }
   .lmap-new {

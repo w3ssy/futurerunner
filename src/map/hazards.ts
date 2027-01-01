@@ -2,6 +2,7 @@ import type { CivilWarning, Earthquake, HazardsPayload, RadiationStation, Weathe
 import { trace, type Line } from './baseMap';
 import { latOf, pxPerKm, toScreen, worldX, worldY, type LatLon, type Size, type View } from './geo';
 import { covers, RADIATION_USUAL_MAX, type Layers } from './layers';
+import { civilKind, stack, topAt, WARNING_ICON, WarningSpots, weatherKind, type WarningKind, type WarningLayer } from './warningKinds';
 
 /** Farben der DWD-Warnstufen, für den dunklen Grund leicht aufgehellt. */
 export const WARNING_COLOR: Record<WeatherWarning['level'], string> = { 1: '#ffe14d', 2: '#ff9d2e', 3: '#ff5a4a', 4: '#d07bff' };
@@ -42,22 +43,107 @@ function world(w: Area): Line[][] {
   return areas;
 }
 
-/** Warnflächen: gültige gefüllt, angekündigte nur schwach mit gestricheltem Rand. */
-export function drawWarnings(ctx: CanvasRenderingContext2D, list: WeatherWarning[], v: View, size: Size, now: number) {
-  for (const w of list) {
-    trace(ctx, world(w).flat(), v, size);
-    const active = Date.parse(w.onset) <= now;
-    ctx.fillStyle = ctx.strokeStyle = WARNING_COLOR[w.level];
-    ctx.globalAlpha = active ? 0.12 : 0.015;
-    ctx.fill('evenodd');
-    ctx.globalAlpha = active ? 0.55 : 0.25;
-    ctx.lineWidth = 1;
-    ctx.setLineDash(active ? [] : [5, 5]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
+const DARK = '#071015';
+/** Path2D gibt es nur im Browser, daher erst beim Zeichnen anlegen. */
+const icons = new Map<WarningKind, Path2D>();
+function drawIcon(ctx: CanvasRenderingContext2D, kind: WarningKind, x: number, y: number, px: number, color: string) {
+  let path = icons.get(kind);
+  if (!path) icons.set(kind, (path = new Path2D(WARNING_ICON[kind])));
+  ctx.save();
+  ctx.translate(x - px / 2, y - px / 2);
+  ctx.scale(px / 16, px / 16);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.7;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.stroke(path);
+  ctx.restore();
+}
+
+/** Je Datenstand, Auswahl und Minute: Angekündigtes wird gültig, Abgelaufenes verschwindet. */
+let stacked: { items: WeatherWarning[]; selected: string | null; minute: number; layers: WarningLayer[]; spots: WarningSpots } | null = null;
+function stackOf(items: WeatherWarning[], selected: string | null, now: number) {
+  const minute = Math.floor(now / 60_000);
+  if (stacked?.items !== items || stacked.minute !== minute || stacked.selected !== selected) {
+    const list = items
+      .filter((w) => Date.parse(w.expires) > now)
+      .map((w) => ({ id: w.id, kind: weatherKind(w.event), level: w.level, active: Date.parse(w.onset) <= now, areas: world(w) }));
+    const layers = stack(list, list.find((s) => s.id === selected) ?? null);
+    stacked = { items, selected, minute, layers, spots: new WarningSpots(layers) };
+  }
+  return stacked;
+}
+
+let sheet: HTMLCanvasElement | null = null;
+/**
+ * Warnflächen als Ebenen: Jede löscht erst, was unter ihr liegt, damit sich die Farben nicht mischen.
+ * Gültige sind kräftig, angekündigte blass mit gestricheltem Rand.
+ */
+export function drawWarnings(ctx: CanvasRenderingContext2D, items: WeatherWarning[], v: View, size: Size, now: number, selected: string | null) {
+  const { layers } = stackOf(items, selected, now);
+  if (!layers.length) return;
+  sheet ??= document.createElement('canvas');
+  const { width, height } = ctx.canvas;
+  if (sheet.width !== width || sheet.height !== height) [sheet.width, sheet.height] = [width, height];
+  const c = sheet.getContext('2d')!;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, width, height);
+  c.setTransform(ctx.getTransform());
+  for (const l of layers) {
+    c.fillStyle = c.strokeStyle = WARNING_COLOR[l.level as WeatherWarning['level']];
+    // Erst alle Ränder, dann die Flächen: So bleibt nur der äußere Umriss der ganzen Ebene stehen
+    c.globalAlpha = l.chosen ? 1 : l.active ? 0.8 : 0.5;
+    c.lineWidth = l.chosen ? 5 : 3;
+    c.setLineDash(l.active ? [] : [5, 5]);
+    for (const s of l.shapes) {
+      trace(c, s.areas.flat(), v, size);
+      c.stroke();
+    }
+    for (const s of l.shapes) {
+      trace(c, s.areas.flat(), v, size);
+      c.globalCompositeOperation = 'destination-out';
+      c.globalAlpha = 1;
+      c.fill('evenodd');
+      c.globalCompositeOperation = 'source-over';
+      c.globalAlpha = l.chosen ? 0.32 : l.active ? 0.17 : 0.08;
+      c.fill('evenodd');
+    }
+  }
+  c.setLineDash([]);
+  c.globalAlpha = 1;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(sheet, 0, 0);
+  ctx.restore();
+}
+
+const visible = (x: number, y: number, size: Size) => x > -40 && y > -40 && x < size.w + 40 && y < size.h + 40;
+
+/** Rundes Zeichen in einer Warnfläche: gültig ausgefüllt, angekündigt nur umrandet. */
+function drawBadge(ctx: CanvasRenderingContext2D, kind: WarningKind, x: number, y: number, v: View, color: string, active: boolean, selected: boolean) {
+  // Weit weg liegen viele Gebiete dicht beieinander
+  const r = pxPerKm(v) < 3 ? 9 : 12;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = active ? color : DARK;
+  ctx.strokeStyle = selected ? '#fff7e8' : active ? DARK : color;
+  ctx.lineWidth = selected ? 2.5 : 1.5;
+  ctx.fill();
+  ctx.stroke();
+  drawIcon(ctx, kind, x, y, r * 1.35, active ? DARK : color);
+}
+
+/** Je sichtbarer Warnfläche ein Zeichen für die Art. */
+export function drawWarningMarks(ctx: CanvasRenderingContext2D, items: WeatherWarning[], v: View, size: Size, now: number, selected: string | null) {
+  for (const s of stackOf(items, selected, now).spots.at(v.scale)) {
+    const x = (s.x - v.x) * v.scale + size.w / 2;
+    const y = (s.y - v.y) * v.scale + size.h / 2;
+    if (visible(x, y, size)) drawBadge(ctx, s.kind, x, y, v, WARNING_COLOR[s.level as WeatherWarning['level']], s.active, false);
   }
 }
+
+/** Unwetterwarnung unter dem Zeiger: die oberste, also die sichtbare. */
+export const hitWarning = (items: WeatherWarning[], selected: string | null, px: number, py: number, v: View, size: Size, now: number): string | null =>
+  topAt(stackOf(items, selected, now).layers, v.x + (px - size.w / 2) / v.scale, v.y + (py - size.h / 2) / v.scale)?.id ?? null;
 
 /** Umriss in Weltkoordinaten: [links, oben, rechts, unten] des größten Teilgebiets. */
 const boxCache = new WeakMap<CivilWarning, [number, number, number, number]>();
@@ -78,7 +164,7 @@ function civilMark(w: CivilWarning, v: View, size: Size): [number, number] {
   return [((l + r) / 2 - v.x) * v.scale + size.w / 2, ((t + b) / 2 - v.y) * v.scale + size.h / 2];
 }
 
-/** NINA: Fläche plus Warndreieck, weil manche Gebiete auf der Karte nur wenige Pixel groß sind. */
+/** NINA: Fläche plus rundes Zeichen (im kleinen Feld ein Dreieck), weil manche Gebiete auf der Karte nur wenige Pixel groß sind. */
 export function drawCivil(ctx: CanvasRenderingContext2D, list: CivilWarning[], v: View, size: Size, compact: boolean, selected: string | null) {
   for (const w of list) {
     const active = w.id === selected;
@@ -93,7 +179,11 @@ export function drawCivil(ctx: CanvasRenderingContext2D, list: CivilWarning[], v
   }
   for (const w of list) {
     const [x, y] = civilMark(w, v, size);
-    const r = compact ? 5 : 9;
+    if (!compact) {
+      drawBadge(ctx, civilKind(w.title), x, y, v, CIVIL_COLOR[w.level], true, w.id === selected);
+      continue;
+    }
+    const r = 5;
     ctx.beginPath();
     ctx.moveTo(x, y - r);
     ctx.lineTo(x + r, y + r * 0.75);
@@ -105,14 +195,10 @@ export function drawCivil(ctx: CanvasRenderingContext2D, list: CivilWarning[], v
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.fill();
-    if (compact) continue;
-    ctx.fillStyle = '#071015';
-    ctx.fillRect(x - 1, y - 4, 2, 6);
-    ctx.fillRect(x - 1, y + 3.5, 2, 2);
   }
 }
 
-/** Warnung unter dem Zeiger: Dreieck vor Fläche, bei mehreren Flächen die kleinste. */
+/** Warnung unter dem Zeiger: Zeichen vor Fläche, bei mehreren Flächen die kleinste. */
 export function hitCivil(list: CivilWarning[], px: number, py: number, v: View, size: Size, reach: number): string | null {
   const near = list
     .map((w) => ({ w, d: Math.hypot(...(civilMark(w, v, size).map((c, i) => c - (i ? py : px)) as [number, number])) }))
@@ -128,7 +214,6 @@ export function hitCivil(list: CivilWarning[], px: number, py: number, v: View, 
 }
 
 export function drawPoints(ctx: CanvasRenderingContext2D, h: HazardsPayload, layers: Layers, v: View, size: Size, compact: boolean, selected: string | null) {
-  const visible = (x: number, y: number) => x > -40 && y > -40 && x < size.w + 40 && y < size.h + 40;
   const mark = (x: number, y: number, r: number) => {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -143,7 +228,7 @@ export function drawPoints(ctx: CanvasRenderingContext2D, h: HazardsPayload, lay
     const values = !compact && pxPerKm(v) > 14;
     for (const s of h.radiation.items) {
       const [x, y] = toScreen(s, v, size);
-      if (!visible(x, y)) continue;
+      if (!visible(x, y, size)) continue;
       ctx.fillStyle = radiationColor(s.value);
       // Raute, damit Messstellen nicht wie Orte aussehen
       const r = compact ? 1.8 : pxPerKm(v) < 3 ? 2.2 : 4;
@@ -160,7 +245,7 @@ export function drawPoints(ctx: CanvasRenderingContext2D, h: HazardsPayload, lay
   if (layers.quakes) {
     for (const q of h.quakes.items) {
       const [x, y] = toScreen(q, v, size);
-      if (!visible(x, y)) continue;
+      if (!visible(x, y, size)) continue;
       const r = quakeRadius(q.magnitude) * (compact ? 0.5 : 1);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
