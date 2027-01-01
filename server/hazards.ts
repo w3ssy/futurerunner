@@ -81,7 +81,8 @@ export function parseRadiation(input: unknown): RadiationStation[] {
   return out;
 }
 
-class Source<T> {
+/** Eine Quelle mit Cache und Wartezeit nach Fehlern; der letzte Stand bleibt bei einem Ausfall erhalten. */
+export class Source<T> {
   private items: T[] = [];
   private at: number | null = null;
   private failure: { at: number; reason: string } | null = null;
@@ -91,7 +92,7 @@ class Source<T> {
     private readonly provider: string,
     private readonly ttlMs: number,
     private readonly load: () => Promise<T[]>,
-    private readonly o: HazardsOptions & { fetchImpl: typeof fetch; now: () => number },
+    private readonly o: Pick<HazardsOptions, 'retryAfterFailureMs' | 'log'> & { now: () => number },
   ) {}
 
   async get(): Promise<HazardSource<T>> {

@@ -1,6 +1,7 @@
 import mapUrl from '../assets/map/koeln-map.json?url';
 import type { Layers } from './layers';
-import { pxPerKm, toScreen, worldX, worldY, type LatLon, type Size, type View } from './geo';
+import { drawRegion, drawWorldGround, drawWorldLabels, drawWorldLines, type WorldMap } from './worldMap';
+import { isOverview, pxPerKm, toScreen, worldX, worldY, type LatLon, type Size, type View } from './geo';
 
 /** Kartengrundlage aus scripts/build-map.mjs (OpenStreetMap), Linien als ganzzahlige Differenzen. */
 interface RawMap {
@@ -17,14 +18,14 @@ interface RawMap {
   places: (LatLon & { name: string; rank: number })[];
 }
 /** Linie in Welt-Koordinaten mit Umgrenzung, damit Unsichtbares übersprungen wird. */
-interface Line {
+export interface Line {
   xy: Float64Array;
   box: [number, number, number, number];
 }
 type LineLayer = 'rhine' | 'rivers' | 'roads' | 'countries' | 'states' | 'city' | 'runways';
 export type BaseMap = Record<LineLayer, Line[]> & Pick<RawMap, 'airports' | 'places'>;
 
-function decode(raw: number[], scale: number): Line {
+export function decode(raw: number[], scale: number): Line {
   const xy = new Float64Array(raw.length);
   const box: Line['box'] = [Infinity, Infinity, -Infinity, -Infinity];
   let lat = 0;
@@ -71,7 +72,7 @@ export function loadBaseMap(): Promise<BaseMap> {
   return pending;
 }
 
-function trace(ctx: CanvasRenderingContext2D, lines: Line[], v: View, size: Size) {
+export function trace(ctx: CanvasRenderingContext2D, lines: Line[], v: View, size: Size) {
   const hw = size.w / 2 / v.scale;
   const hh = size.h / 2 / v.scale;
   ctx.beginPath();
@@ -97,19 +98,29 @@ export class LabelSpace {
 }
 
 const RINGS_KM = [25, 50, 100, 150];
-const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
+export const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 
-export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, size: Size, home: LatLon, compact: boolean, layers: Layers, underlay: () => void) {
+/** world fehlt im kleinen Feld und solange die Weltkarte lädt. */
+export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, world: WorldMap | null, v: View, size: Size, home: LatLon, compact: boolean, layers: Layers, underlay: () => void) {
   const km = pxPerKm(v);
+  const overview = !compact && isOverview(v);
   // Klein bleibt der Grund frei, damit das Stadtbild durchscheint
   ctx.clearRect(0, 0, size.w, size.h);
   if (!compact) {
     ctx.fillStyle = '#071015';
     ctx.fillRect(0, 0, size.w, size.h);
   }
+  if (world) drawWorldGround(ctx, world, v, size);
   underlay();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  if (world) drawWorldLines(ctx, world, v, size, overview);
+  if (overview) {
+    const labels = new LabelSpace();
+    drawRegion(ctx, v, size, labels, true);
+    if (world && layers.places) drawWorldLabels(ctx, world, v, size, labels, true);
+    return;
+  }
 
   const stroke = (lines: Line[], color: string, width: number, dash: number[] = []) => {
     trace(ctx, lines, v, size);
@@ -169,6 +180,7 @@ export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, s
     }
     return;
   }
+  drawRegion(ctx, v, size, labels, false);
   if (layers.places) for (const a of map.airports) label(a, a.code, airportFont, '#cfeef8', '#cfeef8');
   const maxRank = km > 28 ? 3 : km > 9 ? 2 : km > 4.5 ? 1 : 0;
   for (const p of map.places) {
@@ -183,4 +195,5 @@ export function drawBase(ctx: CanvasRenderingContext2D, map: BaseMap, v: View, s
     const y = hy - r * km - 8;
     if (r * km >= 24 && labels.claim(hx - 20, y - 8, 40, 16)) ctx.fillText(`${r} km`, hx, y);
   }
+  if (world && layers.places) drawWorldLabels(ctx, world, v, size, labels, false);
 }

@@ -131,6 +131,27 @@
   padding: 0;
   font-size: 1.25rem;
 }
+.lmap-zoom svg {
+  display: block;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: auto;
+}
+.lmap-net {
+  display: grid;
+  gap: 0.2rem;
+}
+.lmap-net p {
+  margin: 0;
+}
+.lmap-net-key .lmap-key + .lmap-key {
+  margin-left: 0.7rem;
+}
+.lmap-key.lmap-key--box {
+  border: 1.5px solid;
+  border-radius: 0;
+  background: #071015;
+}
 .lmap-box {
   padding: 0.75rem;
   border: 1px solid rgba(160, 190, 205, 0.24);
@@ -507,6 +528,8 @@
   left: auto;
   right: 1rem;
   bottom: 0.75rem;
+  max-width: 42%;
+  text-align: right;
   font-size: var(--fs-xs);
 }
 .lmap-credit a {
@@ -570,6 +593,12 @@
   .lmap[data-radar='closed'] .lmap-side {
     bottom: 9.25rem;
     max-height: 30%;
+  }
+  .lmap[data-expanded='true'] .lmap-credit {
+    max-width: none;
+    text-align: left;
+    font-size: 0.68rem;
+    line-height: 1.25;
   }
   .lmap-legend {
     right: 1rem;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { altitudeBand, distanceKm, latOf, MAX_SPAN_KM, MIN_SPAN_KM, moved, pan, pxPerKm, toScreen, viewAround, worldY, zoomAt } from './geo.js';
+import { altitudeBand, distanceKm, latOf, clampView, isOverview, MIN_SPAN_KM, minScale, moved, pan, pxPerKm, toScreen, viewAround, worldView, worldY, zoomAt } from './geo.js';
 
 const KOELN = { lat: 50.9375, lon: 6.9736 };
 const DUS = { lat: 51.2895, lon: 6.7668 };
@@ -24,15 +24,30 @@ test('Karte: Zoom hält den Punkt unter dem Zeiger und die Grenzen ein', () => {
   near(qx, px, 0.01);
   near(qy, py, 0.01);
   near(700 / pxPerKm(zoomAt(v, 1000, 600, 350, size)), MIN_SPAN_KM, 0.01);
-  near(700 / pxPerKm(zoomAt(v, 0.001, 600, 350, size)), MAX_SPAN_KM, 0.01);
+  near(zoomAt(v, 0.00001, 600, 350, size).scale, minScale(size), 0.01);
 });
 
-test('Karte: Verschieben folgt der Maus und endet am Kartenrand', () => {
+test('Karte: Verschieben folgt der Maus und endet am Rand der Welt', () => {
   const v = viewAround(KOELN, 100, size);
-  const [x] = toScreen(KOELN, pan(v, 50, 0, KOELN, 150), size);
+  const [x] = toScreen(KOELN, pan(v, 50, 0, size), size);
   near(x, 650, 0.01);
-  const far = pan(v, 1e6, 0, KOELN, 150);
-  near(distanceKm(KOELN, { lat: latOf(far.y), lon: far.x * 360 - 180 }), 150, 1);
+  const west = pan(v, 1e9, 0, size);
+  near(toScreen({ lat: 0, lon: -180 }, west, size)[0], 0, 0.01);
+});
+
+test('Karte: Die ganze Welt passt ins Bild und steht mittig', () => {
+  for (const s of [size, { w: 390, h: 700 }]) {
+    const v = worldView(s);
+    for (const p of [{ lat: 83, lon: -179 }, { lat: -55, lon: 179 }]) {
+      const [x, y] = toScreen(p, v, s);
+      assert.ok(x >= 0 && x <= s.w && y >= 0 && y <= s.h);
+    }
+    const moved = clampView({ ...v, x: 0.1, y: 0.9 }, s);
+    near(moved.x, 0.5, 1e-9);
+    near(moved.y, v.y, 1e-9);
+    assert.ok(isOverview(v));
+  }
+  assert.ok(!isOverview(viewAround(KOELN, 110, size)));
 });
 
 test('Karte: Flugzeuge werden höchstens 60 s fortgeschrieben', () => {

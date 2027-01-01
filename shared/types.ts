@@ -508,6 +508,37 @@ export interface RadiationStation {
   at: string;
 }
 
+/** Messpunkt von RIPE Atlas; der Standort ist auf etwa einen Kilometer verschleiert. */
+export interface InternetProbe {
+  id: string;
+  lat: number;
+  lon: number;
+  asn: number | null;
+  /** Name des Netzes, soweit bekannt. */
+  network: string | null;
+  /** Fest betriebener Messpunkt, meist im Rechenzentrum. */
+  anchor: boolean;
+  connected: boolean;
+  /** Verbunden bzw. getrennt seit. */
+  since: string;
+}
+
+/** Erreichbarkeit eines Bundeslands laut IODA. */
+export interface RegionReach {
+  name: string;
+  at: string;
+  /** Netzblöcke (/24), die auf Ping antworten. */
+  blocks: number;
+  /** Abweichung vom Mittelwert der letzten 24 Stunden. */
+  changePercent: number;
+}
+
+export interface InternetPayload {
+  probes: HazardSource<InternetProbe>;
+  /** Höchstens ein Eintrag (Nordrhein-Westfalen). */
+  region: HazardSource<RegionReach>;
+}
+
 export interface HazardsPayload {
   warnings: HazardSource<WeatherWarning>;
   nina: HazardSource<CivilWarning>;

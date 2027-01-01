@@ -111,6 +111,7 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 ## Lagekarte
 
 - Kleines, durchscheinendes Feld neben der Uhr; ein Klick öffnet die Karte im ganzen Stadtfenster. Dort: Ziehen, Mausrad oder zwei Finger, Tasten `+` `−` `0` und Pfeile, `Esc` schließt. Die verdeckte Stadtszene pausiert solange.
+- **Ganze Welt:** Die große Karte lässt sich bis zur Weltkarte herauszoomen (oder Weltkugel-Knopf); `0` führt zurück nach Köln. Live-Daten gibt es nur rund um Köln, der orange Rahmen zeigt das Gebiet (`REGION` in [src/map/geo.ts](src/map/geo.ts)). Flugzeuge und Warnflächen können etwas darüber hinausragen. Weit herausgezoomt blendet die Karte Flugzeuge und Messpunkte aus.
 - **Ebenen** lassen sich einzeln schalten (im Browser gespeichert, gilt auch für das kleine Feld). Neue Ebenen kommen in `LAYERS` in [src/map/layers.ts](src/map/layers.ts).
 
 | Ebene | Quelle | Cache |
@@ -122,6 +123,9 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 | NINA-Warnungen: Katastrophenschutz, KATWARN, BIWAPP, Hochwasser, Polizei | [BBK](https://warnung.bund.de) | knapp 2 min |
 | Erdbeben der letzten 30 Tage | [EMSC](https://www.seismicportal.eu) | knapp 4 min |
 | Strahlung (Gamma-Ortsdosisleistung, Stundenmittel) | [BfS](https://odlinfo.bfs.de) | 20 min |
+| Internet-Störungen: Messpunkte im Umkreis von 50 km | [RIPE Atlas](https://atlas.ripe.net) | knapp 5 min |
+| Internet-Störungen: Erreichbarkeit in Nordrhein-Westfalen | [IODA](https://ioda.inetintel.cc.gatech.edu), Georgia Tech | knapp 5 min |
+| Internet-Standorte: Rechenzentren und Vermittlungsstellen | © OpenStreetMap-Mitwirkende (ODbL) | fest im Projekt |
 
 - **Regenradar** ([server/radar.ts](server/radar.ts)): In der großen Karte unten abspielen oder am Regler ziehen, „Jetzt“ springt zur neuesten Messung. Die Leiste lässt sich einklappen, das merkt sich der Browser. Das kleine Feld zeigt immer die neueste Messung, sie ist beim DWD etwa 5 bis 10 Minuten alt. Links vom Farbwechsel im Regler liegen Messungen, rechts die Vorhersage des DWD. Bilder kommen nur bei Bedarf über `/api/radar/<id>`, der Browser fragt den DWD nie direkt. Der Browser glättet das 1-km-Raster des DWD und färbt es neu ein ([src/map/rainPaint.ts](src/map/rainPaint.ts)); sehr kleine, heftige Schauer wirken dadurch etwas schwächer als gemessen. Grau heißt: keine Radardaten.
 - Warnflächen sind gefüllt, solange die Warnung gilt; angekündigte haben nur einen gestrichelten Rand. „Warnungen für Köln“ listet, was Köln-Deutz betrifft. Im kleinen Feld erscheinen Warnungen erst ab Stufe 2.
@@ -129,12 +133,18 @@ Für den Reverse-Proxy (Nginx Proxy Manager, Caddy, Traefik o. Ä.):
 - `/api/hazards` liefert die vier Quellen ohne Radar mit eigenem Stand: Fällt eine aus, zeigt nur ihre Ebene „Fehler“, der letzte Stand bleibt sichtbar. Abschalten (samt Radar) mit `HAZARDS_ENABLED=false`.
 - **Aktualität:** Die Caches laufen kurz vor der nächsten Abfrage der Karte ab (Flüge 10 s, Warnungen 2 min). Jede Ebene nennt ihren Stand. Erreicht der Browser den Server nicht, steht auf der Karte „Warnungen nicht aktuell“; er versucht es spätestens nach 30 Sekunden und sofort bei wiederhergestelltem Netz erneut.
 - **„Neu“** markiert Warnungen für Köln, die seit dem letzten Ansehen dazugekommen sind ([src/map/seen.ts](src/map/seen.ts), je Browser gespeichert). Das Zeichen verschwindet, wenn die große Karte geschlossen wird. Verlängert der DWD eine Warnung nur, gilt sie nicht als neu. Einen Ton gibt es nicht.
+- **Internet** ([server/internet.ts](server/internet.ts), [src/map/internet.ts](src/map/internet.ts)) meldet sich nur, wenn etwas auffällt: dann in der Titelzeile des kleinen Felds, in der Seitenleiste und mit roten Punkten auf der Karte. Sonst steht nur „ok“ am Schalter der Ebene, bei einer ausgefallenen Quelle „Fehler“.
+  - Für NRW vergleicht der Server, wie viele Netzblöcke gerade antworten, mit dem Mittel der letzten 24 Stunden. Ab 4 % weniger gilt das als auffällig; in vier Wochen Dezember 2026 waren es höchstens 1,8 %. Die Werte sind rund 20 bis 30 Minuten alt.
+  - Messpunkte stehen bei Freiwilligen und in Rechenzentren, ihr Standort ist nur auf etwa 1 km genau. Ein Netz wird erst genannt, wenn in 6 Stunden mindestens 3 und 30 % seiner Messpunkte ausfallen. Das ist ein Hinweis, keine Störungsmeldung des Anbieters.
+  - Internet-Standorte (Rechenzentren, Vermittlungsstellen) sind anfangs ausgeschaltet und nur so vollständig wie OpenStreetMap. Neu erzeugen: `node scripts/build-internet.mjs`.
+  - RIPE Atlas erlaubt nur nicht kommerzielle Nutzung. PeeringDB (Internet-Knoten) ist bewusst nicht dabei, die Bedingungen schränken Speichern und Wiedergabe ein.
+  - Abschalten mit `INTERNET_ENABLED=false`.
 - Die Karte ersetzt keine amtliche Warn-App.
 - Flugzeuge im Umkreis von 185 km um Köln, Farbe nach Höhe. Hubschrauber haben ein eigenes Symbol (erkannt an ADS-B-Kategorie, Typ oder Kennzeichen `D-H…`). Ein Klick (Karte oder Liste) lässt die Karte weich dorthin gleiten und dem Flugzeug folgen, bis man sie selbst verschiebt; „Flugzeug folgen“ in den Angaben schaltet es wieder ein ([src/map/follow.ts](src/map/follow.ts)). Dort stehen Typ, Kennzeichen, Höhe, Tempo, Kurs und Entfernung. Notfallcodes (7500, 7600, 7700) erscheinen rot. Flugzeuge am Boden und ohne ADS-B-/MLAT-Position fehlen.
 - **Zeichen vor dem Namen:** Polizei, Rettung, Militär, Behörde oder Zivil ([server/aircraftRegistry.ts](server/aircraftRegistry.ts)). Der Server holt die Liste als Ganzes und speichert sie nach ICAO-Adresse in `<DATA_DIR>/aircraft-registry.json`; einzelne Flugzeuge werden nirgends nachgefragt. Regeln für Rufnamen und Kennzeichen gehen vor (z. B. `HUMMEL…` und `D-HNW…` = Polizei NRW, `CHX…` = Christoph-Rettungshubschrauber). „Zivil“ heißt: nirgends als etwas anderes bekannt.
 - Quelle: [adsb.fi](https://adsb.fi) (ohne Schlüssel, höchstens 1 Abruf je Sekunde, nur private, nicht kommerzielle Nutzung, Nennung mit Link Pflicht). Antwortet sie nicht, springt [adsb.lol](https://adsb.lol) ein (ODbL, ohne Schlüssel 500 Abrufe am Tag); ist dort die Hälfte verbraucht, streckt der Server den Rest bis zum Zurücksetzen. Beide werden nur vom Server abgefragt und höchstens alle 8 Sekunden (`AIRSPACE_CACHE_SECONDS`, mindestens 5). Die Miniatur aktualisiert alle 30, die große Karte alle 10 Sekunden; dazwischen rechnet der Browser mit Kurs und Tempo weiter, höchstens 60 Sekunden. Abschalten mit `AIRSPACE_ENABLED=false`.
 - Bei Ausfall bleibt der letzte Stand mit **„Veraltet“** sichtbar, ohne jeden Stand antwortet `/api/airspace` mit 503.
-- Kartengrundlage: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende (ODbL), fest in `src/assets/map/koeln-map.json`. Im Betrieb wird kein Kartenserver abgefragt. Neu erzeugen: `node scripts/build-map.mjs`.
+- Kartengrundlage: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende (ODbL), fest in `src/assets/map/koeln-map.json`. Im Betrieb wird kein Kartenserver abgefragt. Neu erzeugen: `node scripts/build-map.mjs`. Die Weltkarte stammt von [Natural Earth](https://www.naturalearthdata.com) (gemeinfrei), liegt in `src/assets/map/world-map.json` und wird erst mit der großen Karte geladen: `node scripts/build-world.mjs`.
 
 ## Orbit TV
 

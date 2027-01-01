@@ -194,11 +194,11 @@ export function hazardPoints(h: HazardsPayload | null, layers: Layers): HazardPo
     ...(layers.radiation ? h.radiation.items.map((item) => ({ kind: 'radiation' as const, item })) : []),
   ];
 }
-export function hitPoint(points: HazardPoint[], px: number, py: number, v: View, size: Size, reach: number): string | null {
+export function hitPoint(points: { item: LatLon & { id: string } }[], px: number, py: number, v: View, size: Size, reach: number): string | null {
   let best: string | null = null;
   let min = reach;
   for (const { item } of points) {
-    const [x, y] = toScreen(item as LatLon, v, size);
+    const [x, y] = toScreen(item, v, size);
     const d = Math.hypot(x - px, y - py);
     if (d < min) [min, best] = [d, item.id];
   }

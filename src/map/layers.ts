@@ -8,6 +8,8 @@ export const LAYERS = [
   { id: 'nina', label: 'NINA-Warnungen', source: 'BBK', group: 'live', on: true },
   { id: 'quakes', label: 'Erdbeben, 30 Tage', source: 'EMSC', group: 'live', on: true },
   { id: 'radiation', label: 'Strahlung', source: 'BfS', group: 'live', on: false },
+  { id: 'internet', label: 'Internet-Störungen', source: 'RIPE Atlas, IODA', group: 'live', on: true },
+  { id: 'exchanges', label: 'Internet-Standorte', source: null, group: 'base', on: false },
   { id: 'places', label: 'Orte', source: null, group: 'base', on: true },
   { id: 'roads', label: 'Autobahnen', source: null, group: 'base', on: true },
   { id: 'rings', label: 'Entfernung', source: null, group: 'base', on: true },

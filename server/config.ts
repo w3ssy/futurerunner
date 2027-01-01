@@ -82,6 +82,17 @@ export interface AppConfig {
     retryAfterFailureMs: number;
     timeoutMs: number;
   };
+  /** Internet-Ebene der Karte: Messpunkte (RIPE Atlas) und Erreichbarkeit in NRW (IODA). */
+  internet: {
+    enabled: boolean;
+    atlasUrl: string;
+    iodaUrl: string;
+    lat: number;
+    lon: number;
+    radiusKm: number;
+    retryAfterFailureMs: number;
+    timeoutMs: number;
+  };
   ticker: {
     feedUrl: string;
     cacheTtlMs: number;
@@ -269,6 +280,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, staticDir: stri
       bbox: [49.5, 4.6, 52.4, 9.4],
       retryAfterFailureMs: num(env.HAZARDS_RETRY_SECONDS, 90, problems, 'HAZARDS_RETRY_SECONDS', 60) * 1000,
       timeoutMs: num(env.HAZARDS_TIMEOUT_SECONDS, 15, problems, 'HAZARDS_TIMEOUT_SECONDS', 1) * 1000,
+    },
+    internet: {
+      enabled: bool(env.INTERNET_ENABLED, true),
+      atlasUrl: (env.RIPE_ATLAS_API_URL?.trim() || 'https://atlas.ripe.net/api/v2').replace(/\/+$/, ''),
+      iodaUrl: (env.IODA_API_URL?.trim() || 'https://api.ioda.inetintel.cc.gatech.edu/v2').replace(/\/+$/, ''),
+      lat: 50.9375,
+      lon: 6.9736,
+      radiusKm: 50,
+      retryAfterFailureMs: num(env.INTERNET_RETRY_SECONDS, 240, problems, 'INTERNET_RETRY_SECONDS', 60) * 1000,
+      timeoutMs: num(env.INTERNET_TIMEOUT_SECONDS, 15, problems, 'INTERNET_TIMEOUT_SECONDS', 1) * 1000,
     },
     ticker: {
       feedUrl: env.TICKER_FEED_URL?.trim() || 'https://feed.ksta.de/feed/rss/koeln/index.rss',

@@ -15,6 +15,7 @@ import { RhineService, RhineUnavailableError } from './rhine.js';
 import { ControlCenterService, ControlCenterUnavailableError } from './controlCenter.js';
 import { FlightsService, FlightsUnavailableError } from './flights.js';
 import { HazardsService } from './hazards.js';
+import { InternetService } from './internet.js';
 import { RadarService, RadarUnavailableError } from './radar.js';
 import { AircraftRegistry } from './aircraftRegistry.js';
 import { AirspaceService, AirspaceUnavailableError } from './airspace.js';
@@ -110,6 +111,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
   const airspace = config.airspace.enabled ? new AirspaceService({ ...config.airspace, registry, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const hazards = config.hazards.enabled ? new HazardsService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const radar = config.hazards.enabled ? new RadarService({ ...config.hazards, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
+  const internet = config.internet.enabled ? new InternetService({ ...config.internet, fetchImpl: deps.fetchImpl, now, log: app.log }) : null;
   const social = deps.socialService ?? createSocialService(
       config.socialDemoMode,
       { cacheTtlMs: config.social.cacheTtlMs, retryAfterFailureMs: config.social.retryAfterFailureMs, now, log: app.log },
@@ -437,6 +439,11 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     priv.get('/api/hazards', async (_req, reply) => {
       if (!hazards) return apiError(reply, 404, { error: 'hazards_disabled', message: 'Lagedaten sind abgeschaltet' });
       return hazards.get();
+    });
+
+    priv.get('/api/internet', async (_req, reply) => {
+      if (!internet) return apiError(reply, 404, { error: 'internet_disabled', message: 'Internet-Ebene ist abgeschaltet' });
+      return internet.get();
     });
 
     priv.get('/api/radar', async (_req, reply) => {
