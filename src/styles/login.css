@@ -161,3 +161,20 @@
   color: var(--c-ok);
   font-weight: 500;
 }
+
+/* QR-Code zur Präsentation: weißer Grund, damit jede Kamera ihn erkennt */
+/* Abstand zwischen Titel, Hinweis und Warnung */
+.qr-dialog > p {
+  margin-top: 0.6rem;
+}
+.qr-code {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: min(100%, 20rem);
+  margin: 1rem auto;
+}
+.qr-code svg {
+  display: block;
+  width: 100%;
+}

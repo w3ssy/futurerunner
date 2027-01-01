@@ -59,6 +59,8 @@ Angemeldet genügt der Knopf „Präsentation“ in der Kopfleiste. Ein fest hä
 2. Auf dem Bildschirm `https://<Adresse>/praesentation#key=<DISPLAY_KEY>` öffnen, am besten im Kiosk-Modus: `msedge --kiosk "<Link>" --edge-kiosk-type=fullscreen` oder `chrome --kiosk "<Link>"`.
 3. In Windows den Energiesparmodus und das Abschalten des Bildschirms deaktivieren. Der Browser hält den Bildschirm zusätzlich wach, soweit er darf (nur über HTTPS).
 
+Handy oder Tablet: Ist `DISPLAY_KEY` gesetzt, zeigt der Knopf „QR-Code“ in der Kopfleiste des Dashboards denselben Link zum Scannen. Das Dashboard dafür über die Adresse öffnen, die auch das Handy erreicht, nicht über `localhost`.
+
 **Wer den Link hat, sieht alle gezeigten Daten, auch den Standort von Zuhause auf der Karte.** Der Zugang kann das Passwort nicht ändern und öffnet das Dashboard nicht, die Daten-Endpunkte kann er aber lesen. Zum Widerrufen einen neuen `DISPLAY_KEY` setzen und neu starten; eine Passwortänderung sperrt den Link nicht. Falsche Schlüssel zählen auf die Login-Sperre.
 
 Tasten: Leertaste hält an, ← und → blättern, F schaltet Vollbild. Jede Nacht gegen 4 Uhr lädt die Seite einmal neu, damit neue Versionen ankommen.

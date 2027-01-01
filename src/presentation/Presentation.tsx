@@ -144,9 +144,12 @@ export function Presentation({ session, onExpired }: Props) {
         <button type="button" onClick={() => go(1)}>
           <kbd>→</kbd> Weiter
         </button>
-        <button type="button" onClick={toggleFullscreen}>
-          <kbd>F</kbd> Vollbild
-        </button>
+        {/* iPhones können das nicht */}
+        {document.fullscreenEnabled ? (
+          <button type="button" onClick={toggleFullscreen}>
+            <kbd>F</kbd> Vollbild
+          </button>
+        ) : null}
         {session.role === 'full' ? <a href="/">Zum Dashboard</a> : null}
       </nav>
     </div>
@@ -176,6 +179,7 @@ function Slide({ active, children }: { active: boolean; children: ReactNode }) {
 }
 
 function toggleFullscreen() {
+  if (!document.fullscreenEnabled) return;
   const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   change.catch(noop);
 }

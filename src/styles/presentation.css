@@ -3,7 +3,7 @@
    (20px bei 1920×1080, 40px bei 3840×2160). */
 
 html:has(.show) {
-  font-size: clamp(9px, min(1.85vh, 1.04vw), 80px);
+  font-size: clamp(6px, min(1.85vh, 1.04vw), 80px);
 }
 .show {
   position: fixed;
@@ -499,6 +499,116 @@ html:has(.show) {
   font-family: var(--f-mono);
   font-size: 0.85em;
   color: #ffab55;
+}
+
+/* Ohne Tastatur sagen die Tastennamen nichts */
+@media (hover: none) {
+  .show-controls kbd {
+    display: none;
+  }
+}
+
+/* ── Handy und Tablet hochkant: alles untereinander ── */
+.lmap[data-show] {
+  height: 100%;
+}
+@media (max-width: 780px) and (orientation: portrait) {
+  html:has(.show) {
+    font-size: clamp(8px, min(2.6vw, 1.2vh), 20px);
+  }
+  .show-date {
+    display: none;
+  }
+  .show-title {
+    font-size: 1.45rem;
+  }
+  /* Liste unten, damit die Kartenmitte frei bleibt */
+  .lmap[data-show] .lmap-legend,
+  .lmap[data-show] .lmap-near {
+    display: none;
+  }
+  .lmap[data-show] .lmap-head .lmap-count {
+    display: block;
+  }
+  .lmap[data-show] .lmap-radar {
+    bottom: 3rem;
+  }
+  .lmap[data-show] .lmap-side {
+    top: auto;
+    bottom: 2.6rem;
+    max-height: 20%;
+  }
+  .lmap[data-show][data-radar='open'] .lmap-side {
+    bottom: 7.6rem;
+  }
+  .show-city .viewport-base {
+    margin-top: auto;
+  }
+  .show-city .tape-day,
+  .show-city .tape-day[data-today] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'name'
+      'extra'
+      'main';
+    justify-items: center;
+    padding: 0.6rem 0.2rem;
+  }
+  .show-city .tape-date {
+    display: none;
+  }
+  .show-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Angaben neben die Zahl, damit die Kurve darunter Platz hat */
+  .show-tiles .show-tile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    column-gap: 1.4rem;
+    padding: 0.8rem 1.2rem;
+  }
+  .show-tiles :is(.show-tile-title, .show-chart) {
+    grid-column: 1 / -1;
+  }
+  .show-tile-value {
+    min-height: 0;
+    margin-top: 0.4rem;
+    font-size: min(4.4rem, calc(90cqi / var(--chars)));
+  }
+  .show-tile-sub {
+    flex-direction: column;
+    justify-content: center;
+    height: auto;
+    margin-top: 0.4rem;
+    font-size: 1.5rem;
+    white-space: normal;
+  }
+  .show-tile-delta {
+    font-size: 2rem;
+  }
+  .show-storage {
+    padding: 0.8rem 1.2rem;
+  }
+  .show-storage .cc-storage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem 1.6rem;
+  }
+  .show-storage .cc-system {
+    font-size: 1.5rem;
+  }
+  .show-storage .cc-pct {
+    font-size: 2rem;
+  }
+  .show-storage .cc-bar {
+    height: 1.8rem;
+  }
+  .show-news {
+    flex-direction: column;
+  }
+  .show-headline {
+    font-size: 2.1rem;
+  }
 }
 
 /* Fortschritt bleibt sichtbar, nur ohne Bewegung (base.css kürzt Animationen auf das Ende) */

@@ -43,6 +43,7 @@ export const api = {
   session: () => call<SessionInfo>('/api/session'),
   login: (password: string) => call<SessionInfo>('/api/login', { method: 'POST', body: JSON.stringify({ password }) }),
   displayLogin: (key: string) => call<SessionInfo>('/api/display-login', { method: 'POST', body: JSON.stringify({ key }) }),
+  displayKey: () => call<{ key: string }>('/api/display-key'),
   logout: () => call<void>('/api/logout', { method: 'POST' }),
   changePassword: (currentPassword: string, newPassword: string) =>
     call<void>('/api/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),

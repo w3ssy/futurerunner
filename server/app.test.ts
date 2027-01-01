@@ -166,6 +166,27 @@ test('Wandbildschirm: falscher Schlüssel zählt auf die Login-Sperre, fremde He
   assert.equal((await login(app)).statusCode, 429);
 });
 
+test('QR-Code: Schlüssel nur für volle Sitzungen und nur, wenn eingerichtet', async () => {
+  const get = (app: Harness['app'], cookie?: string) => app.inject({ url: '/api/display-key', headers: cookie ? { cookie } : {} });
+  const { app } = await setup({ DISPLAY_KEY });
+  assert.equal((await get(app)).statusCode, 401);
+  const wall = await displayLogin(app);
+  assert.equal(wall.json().displayLink, false);
+  const denied = await get(app, sessionCookie(wall));
+  assert.equal(denied.statusCode, 403);
+  assert.ok(!denied.body.includes(DISPLAY_KEY));
+  const full = await login(app);
+  assert.equal(full.json().displayLink, true);
+  const res = await get(app, sessionCookie(full));
+  assert.deepEqual(res.json(), { key: DISPLAY_KEY });
+  assert.equal(res.headers['cache-control'], 'no-store');
+
+  const { app: without } = await setup();
+  const session = await login(without);
+  assert.equal(session.json().displayLink, false);
+  assert.equal((await get(without, sessionCookie(session))).statusCode, 404);
+});
+
 test('Wandbildschirm: ohne DISPLAY_KEY aus, zu kurzer Schlüssel fällt beim Start auf', async () => {
   const { app } = await setup();
   assert.equal((await displayLogin(app)).statusCode, 404);

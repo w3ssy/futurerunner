@@ -16,19 +16,19 @@ import { ControlCenter } from './ControlCenter';
 import { LiveMap } from './LiveMap';
 import { OrbitTv } from './OrbitTv';
 import { SignalStrip } from './SignalStrip';
-import { KeyIcon, LockIcon, PowerIcon, ScreenIcon } from './Icons';
+import { KeyIcon, LockIcon, PowerIcon, QrIcon, ScreenIcon } from './Icons';
 import { PasswordDialog } from './PasswordDialog';
+import { PresentationQr } from './PresentationQr';
 import { MetricHistory, type MetricRef } from './MetricHistory';
 import markImg from '../assets/design/futurerunner-mark.svg';
 
 interface Props {
-  expiresAt: string;
-  home: SessionInfo['home'];
+  session: SessionInfo;
   onExpired: () => void;
   onLoggedOut: () => void;
 }
 
-export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
+export function Dashboard({ session: { expiresAt, home, displayLink }, onExpired, onLoggedOut }: Props) {
   const now = useNow(1000);
   const weather = usePolling(api.weather, WEATHER_INTERVAL, onExpired);
   const news = usePolling(api.news, NEWS_INTERVAL, onExpired);
@@ -40,6 +40,7 @@ export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
   const control = usePolling(api.controlCenter, CONTROL_INTERVAL, onExpired);
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [history, setHistory] = useState<MetricRef | null>(null);
   /** Layout entsperrt: Felder lassen sich verschieben. Nach dem Laden immer gesperrt. */
   const [editing, setEditing] = useState(false);
@@ -135,6 +136,12 @@ export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
             <ScreenIcon />
             <span>Präsentation</span>
           </a>
+          {displayLink ? (
+            <button type="button" className="bar-btn" onClick={() => setQrOpen(true)} aria-haspopup="dialog" aria-label="QR-Code zur Präsentation" title="Präsentation auf Handy oder Tablet öffnen">
+              <QrIcon />
+              <span>QR-Code</span>
+            </button>
+          ) : null}
           <span className="bar-sep" aria-hidden="true" />
           <button type="button" className="bar-btn" onClick={() => setPasswordOpen(true)} aria-haspopup="dialog">
             <KeyIcon />
@@ -205,6 +212,7 @@ export function Dashboard({ expiresAt, home, onExpired, onLoggedOut }: Props) {
       </footer>
 
       <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+      {qrOpen ? <PresentationQr onClose={() => setQrOpen(false)} onExpired={onExpired} /> : null}
       {history ? <MetricHistory metric={history} today={day} onClose={closeHistory} onExpired={onExpired} /> : null}
     </div>
   );

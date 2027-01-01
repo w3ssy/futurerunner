@@ -45,7 +45,7 @@ function DashboardApp() {
   if (phase.kind === 'anon') {
     return <Login notice={phase.notice} onSuccess={(s) => setPhase({ kind: 'authed', session: s })} />;
   }
-  return <Dashboard expiresAt={phase.session.expiresAt} home={phase.session.home} onExpired={onExpired} onLoggedOut={onLoggedOut} />;
+  return <Dashboard session={phase.session} onExpired={onExpired} onLoggedOut={onLoggedOut} />;
 }
 
 /** Schlüssel aus dem Link; hinter „#“ erreicht er weder Server-Protokolle noch andere Seiten. */

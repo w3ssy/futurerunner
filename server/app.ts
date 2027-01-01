@@ -226,6 +226,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     authenticated: true,
     role: session.role,
     expiresAt: new Date(session.expiresAt).toISOString(),
+    displayLink: session.role === 'full' && Boolean(config.displayKey),
     home: config.home,
   });
 
@@ -334,6 +335,13 @@ export async function buildApp(config: AppConfig, deps: AppDeps = {}) {
     });
 
     priv.get('/api/session', async (req): Promise<SessionInfo> => sessionInfo(req.session!));
+
+    // Für den QR-Code im Dashboard; der Wandbildschirm selbst darf den Zugang nicht weitergeben
+    priv.get('/api/display-key', async (req, reply) => {
+      if (req.session!.role !== 'full') return apiError(reply, 403, { error: 'forbidden', message: 'Mit diesem Zugang nicht möglich' });
+      if (!config.displayKey) return apiError(reply, 404, { error: 'display_disabled', message: 'Zugang per Link ist nicht eingerichtet' });
+      return { key: config.displayKey };
+    });
 
     // Passwort ändern: aktuelles Passwort ist Pflicht (Schutz bei offen gelassener Sitzung),
     // Fehlversuche zählen auf dieselbe Sperre wie beim Login.

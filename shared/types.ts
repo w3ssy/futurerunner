@@ -160,6 +160,8 @@ export interface SessionInfo {
   authenticated: true;
   role: SessionRole;
   expiresAt: string;
+  /** Der Link zur Präsentation ist eingerichtet und diese Sitzung darf ihn sehen. */
+  displayLink: boolean;
   /** Zuhause auf der Lagekarte; nur mit Sitzung, damit es nicht im öffentlichen Bundle steht. */
   home: { lat: number; lon: number };
 }
