@@ -22,13 +22,25 @@ const TRAIL_MS = 5 * 60_000;
 /** Ein neuer Messwert verschiebt das Symbol weich statt sprunghaft. */
 const SETTLE_MS = 1500;
 const MAX_SETTLE_KM = 6;
+/** So lange bleibt ein nicht mehr gemeldetes Flugzeug grau stehen; die letzten Sekunden blendet es aus. */
+export const LOST_MS = 60_000;
+const FADE_MS = 5000;
+const LOST_COLOR = '#8f969a';
+const LOST_ALPHA = 0.6;
+/** Ältere Positionen (z. B. nach einer Pause im Hintergrund) gar nicht erst als „kein Signal“ zeigen. */
+const LOST_MAX_AGE_MS = 2 * 60_000;
 
 interface Track {
   a: Aircraft;
   trail: { p: LatLon; t: number }[];
   offset: LatLon;
   since: number;
+  /** Seit wann das Flugzeug in den Daten fehlt. */
+  lostAt: number | null;
 }
+
+/** Restzeit bis zum Ausblenden; mit Signal unbegrenzt. */
+const lostLeft = (t: Track, now: number) => (t.lostAt === null ? Infinity : t.lostAt + LOST_MS - now);
 
 /** Merkt sich Flugzeuge zwischen den Abrufen: Spur und weicher Übergang auf neue Messwerte. */
 export class Tracks {
@@ -40,11 +52,12 @@ export class Tracks {
       seen.add(a.id);
       const old = this.map.get(a.id);
       if (!old) {
-        this.map.set(a.id, { a, trail: [{ p: { lat: a.lat, lon: a.lon }, t: Date.parse(a.at) }], offset: { lat: 0, lon: 0 }, since: 0 });
+        this.map.set(a.id, { a, trail: [{ p: { lat: a.lat, lon: a.lon }, t: Date.parse(a.at) }], offset: { lat: 0, lon: 0 }, since: 0, lostAt: null });
         continue;
       }
-      if (old.a.at === a.at) continue;
+      if (old.a.at === a.at && old.lostAt === null) continue;
       const shown = this.position(old, now);
+      old.lostAt = null;
       const next = moved(a, now);
       old.offset = distanceKm(shown, next) < MAX_SETTLE_KM ? { lat: shown.lat - next.lat, lon: shown.lon - next.lon } : { lat: 0, lon: 0 };
       old.since = now;
@@ -52,19 +65,31 @@ export class Tracks {
       old.trail.push({ p: { lat: a.lat, lon: a.lon }, t: Date.parse(a.at) });
       old.trail = old.trail.filter((q) => now - q.t < TRAIL_MS);
     }
-    for (const id of this.map.keys()) if (!seen.has(id)) this.map.delete(id);
+    for (const [id, t] of this.map) {
+      if (seen.has(id)) continue;
+      t.lostAt ??= now;
+      if (lostLeft(t, now) <= 0 || now - Date.parse(t.a.at) > LOST_MAX_AGE_MS) this.map.delete(id);
+    }
   }
 
-  private position(t: Track, now: number): LatLon {
+  /** Ohne Signal bleibt das Flugzeug dort stehen, wo es zuletzt gezeichnet wurde. */
+  private position(t: Track, time: number): LatLon {
+    const now = t.lostAt ?? time;
     const p = moved(t.a, now);
     const k = Math.max(0, 1 - (now - t.since) / SETTLE_MS) ** 2;
     return { lat: p.lat + t.offset.lat * k, lon: p.lon + t.offset.lon * k };
   }
 
-  /** Gezeichnete Position; null, wenn das Flugzeug nicht mehr gemeldet wird. */
-  where(id: string, now: number): LatLon | null {
+  /** Letzter Stand, auch ohne Signal; null, wenn das Flugzeug ausgeblendet ist. */
+  get(id: string, now: number): { a: Aircraft; pos: LatLon; left: number } | null {
     const t = this.map.get(id);
-    return t ? this.position(t, now) : null;
+    const left = t ? lostLeft(t, now) : 0;
+    return t && left > 0 ? { a: t.a, pos: this.position(t, now), left } : null;
+  }
+
+  /** Gezeichnete Position; null, wenn das Flugzeug ausgeblendet ist. */
+  where(id: string, now: number): LatLon | null {
+    return this.get(id, now)?.pos ?? null;
   }
 
   draw(ctx: CanvasRenderingContext2D, v: View, size: Size, now: number, selected: string | null, compact: boolean) {
@@ -74,14 +99,17 @@ export class Tracks {
     const zoom = compact ? 0.55 : pxPerKm(v) < 1.5 ? 0.6 : 1;
     // Ausgewählte und auffällige zuletzt zeichnen, dafür zuerst beschriften
     const weight = (t: Track) => (t.a.id === selected ? 3 : t.a.emergency ? 2 : t.a.kind !== 'civil' ? 1 : 0);
-    const items = [...this.map.values()].map((t) => ({ t, pos: toScreen(this.position(t, now), v, size) }));
+    const alpha = (t: Track) => (t.lostAt === null ? 1 : LOST_ALPHA * Math.min(1, lostLeft(t, now) / FADE_MS));
+    const items = [...this.map.values()].filter((t) => lostLeft(t, now) > 0).map((t) => ({ t, pos: toScreen(this.position(t, now), v, size) }));
     items.sort((a, b) => weight(a.t) - weight(b.t));
 
     for (const { t, pos: [x, y] } of items) {
       const { a } = t;
       if (x < -200 || y < -200 || x > size.w + 200 || y > size.h + 200) continue;
       const isSelected = a.id === selected;
-      const color = a.emergency ? ALERT : a.kind !== 'civil' ? KIND_COLOR[a.kind] : BAND_COLOR[altitudeBand(a.altM)];
+      const lost = t.lostAt !== null;
+      const alert = a.emergency && !lost;
+      const color = lost ? LOST_COLOR : a.emergency ? ALERT : a.kind !== 'civil' ? KIND_COLOR[a.kind] : BAND_COLOR[altitudeBand(a.altM)];
 
       if (!compact) {
         ctx.beginPath();
@@ -92,17 +120,18 @@ export class Tracks {
         });
         ctx.lineTo(x, y);
         ctx.strokeStyle = color;
-        ctx.globalAlpha = isSelected ? 0.9 : 0.35;
+        ctx.globalAlpha = (isSelected ? 0.9 : 0.35) * alpha(t);
         ctx.lineWidth = isSelected ? 2 : 1.2;
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
 
       ctx.save();
+      ctx.globalAlpha = alpha(t);
       ctx.translate(x, y);
-      if (isSelected || a.emergency) {
+      if (isSelected || alert) {
         ctx.beginPath();
-        ctx.arc(0, 0, a.emergency ? 14 + 4 * Math.sin(now / 250) : 15, 0, Math.PI * 2);
+        ctx.arc(0, 0, alert ? 14 + 4 * Math.sin(now / 250) : 15, 0, Math.PI * 2);
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.5;
         ctx.stroke();
@@ -129,19 +158,22 @@ export class Tracks {
       const text = aircraftName(t.a);
       if (!labels.claim(x + 12, y - 8, ctx.measureText(text).width + ICON + 8, 16)) continue;
       const { kind } = t.a;
+      const lost = t.lostAt !== null;
+      ctx.globalAlpha = alpha(t);
       const icon = path2d(iconPath(kind, t.a.helicopter));
       ctx.save();
       ctx.translate(x + 13, y - ICON / 2);
       ctx.scale(ICON / 12, ICON / 12);
       ctx.stroke(icon);
-      ctx.fillStyle = KIND_COLOR[kind];
+      ctx.fillStyle = lost ? LOST_COLOR : KIND_COLOR[kind];
       ctx.fill(icon, 'evenodd');
       ctx.restore();
       const left = x + 13 + ICON + 4;
       ctx.strokeText(text, left, y);
-      ctx.fillStyle = t.a.emergency ? ALERT : kind !== 'civil' ? KIND_COLOR[kind] : '#f4ecdb';
+      ctx.fillStyle = lost ? LOST_COLOR : t.a.emergency ? ALERT : kind !== 'civil' ? KIND_COLOR[kind] : '#f4ecdb';
       ctx.fillText(text, left, y);
     }
+    ctx.globalAlpha = 1;
   }
 
   /** Flugzeug am nächsten zum Punkt, höchstens reach Bildpunkte entfernt. */
@@ -149,6 +181,7 @@ export class Tracks {
     let best: string | null = null;
     let min = reach;
     for (const t of this.map.values()) {
+      if (lostLeft(t, now) <= 0) continue;
       const [x, y] = toScreen(this.position(t, now), v, size);
       const d = Math.hypot(x - px, y - py);
       if (d < min) [min, best] = [d, t.a.id];

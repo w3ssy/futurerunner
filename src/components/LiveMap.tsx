@@ -441,7 +441,16 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
     return (data?.aircraft ?? []).map((a) => ({ a, ...moved(a, now) }));
   }, [data]);
   const list = useMemo(() => (centre && box ? nearestIn(flying, centre, box).map(({ item, km }) => ({ a: item.a, km })) : []), [flying, centre, box]);
-  const chosen = layers.flights ? flying.find((x) => x.a.id === selected) ?? null : null;
+  const reported = layers.flights ? flying.find((x) => x.a.id === selected) ?? null : null;
+  // Fehlt das ausgewählte Flugzeug in den Daten, bleiben die letzten Angaben stehen, solange die Karte es noch zeigt
+  const lost = layers.flights && data && selected && !reported ? tracks.current.get(selected, Date.now()) : null;
+  const chosen = reported ?? (lost && { a: lost.a, ...lost.pos });
+  const lostId = lost?.a.id ?? null;
+  useEffect(() => {
+    if (!lostId) return;
+    const timer = window.setTimeout(() => setSelected((id) => (id === lostId ? null : id)), tracks.current.get(lostId, Date.now())?.left ?? 0);
+    return () => window.clearTimeout(timer);
+  }, [lostId]);
   // Notfälle sind selten und wichtig: aus ganz Deutschland, nicht nur aus dem Ausschnitt
   const alerts = layers.flights ? flying.filter((x) => x.a.emergency) : [];
   /** Wetterdienst und NINA warnen nur für Deutschland; im Ausland wäre „Keine Warnung“ falsch. */
@@ -638,7 +647,7 @@ export function LiveMap({ panel, expanded, onExpandedChange, onExpired }: Props)
                 ))}
               </p>
             ) : null}
-            {chosen ? <Details a={chosen.a} km={distanceKm(HOME, chosen)} followed={followed !== null} onFollow={() => pickFlight(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
+            {chosen ? <Details a={chosen.a} lost={lostId !== null} km={distanceKm(HOME, chosen)} followed={followed !== null} onFollow={() => pickFlight(chosen.a.id)} onClose={() => setSelected(null)} /> : null}
             {point ? <PointDetails point={point} onClose={() => setSelected(null)} /> : null}
             {netPoint ? <NetDetails point={netPoint} onClose={() => setSelected(null)} /> : null}
             {civilChosen ? <CivilDetails w={civilChosen} onClose={() => setSelected(null)} /> : null}
@@ -936,7 +945,7 @@ function KindIcon({ kind, helicopter = false, title = false }: { kind: AircraftK
   );
 }
 
-function Details({ a, km, followed, onFollow, onClose }: { a: Aircraft; km: number; followed: boolean; onFollow: () => void; onClose: () => void }) {
+function Details({ a, lost, km, followed, onFollow, onClose }: { a: Aircraft; lost: boolean; km: number; followed: boolean; onFollow: () => void; onClose: () => void }) {
   const climb = a.verticalMs > 1.5 ? '↗ steigt' : a.verticalMs < -1.5 ? '↘ sinkt' : '→ hält Höhe';
   return (
     <div className="lmap-detail">
@@ -949,6 +958,11 @@ function Details({ a, km, followed, onFollow, onClose }: { a: Aircraft; km: numb
         {typeName(a.type)}
         {a.registration ? ` · ${a.registration}` : ''}
       </p>
+      {lost ? (
+        <p className="spanel-warn" role="status">
+          Kein Signal · letzte Position {formatTime(a.at)}
+        </p>
+      ) : null}
       <p>
         <KindIcon kind={a.kind} helicopter={a.helicopter} /> <strong style={{ color: KIND_COLOR[a.kind] }}>{KIND_LABEL[a.kind]}</strong>
         {a.operator ? <span className="lmap-dim"> {a.operator}</span> : null}
@@ -975,7 +989,7 @@ function Details({ a, km, followed, onFollow, onClose }: { a: Aircraft; km: numb
           <dd>{km.toFixed(0)} km</dd>
         </div>
       </dl>
-      {followed ? (
+      {lost ? null : followed ? (
         <p className="lmap-dim lmap-follow">Karte folgt</p>
       ) : (
         <button type="button" className="lmap-btn lmap-follow" onClick={onFollow}>
